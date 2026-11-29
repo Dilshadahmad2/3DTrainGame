@@ -114,6 +114,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 .pfl{display:inline-flex;align-items:center;margin-left:auto}
 .pfsel{font:inherit;font-size:11px;background:#1b232b;color:#fff;border:1px solid rgba(255,255,255,0.25);border-radius:5px;padding:2px 4px}
 .pfsel:disabled{opacity:.6}
+/* timetable view */
+#ttview{flex:1;overflow:auto;padding:6px 8px;min-height:0;font-size:12px}
+.tth{display:grid;grid-template-columns:44px 1fr 62px 86px;gap:6px;color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.6px;padding:2px 6px 4px;border-bottom:1px solid rgba(255,255,255,0.1)}
+.ttr{display:grid;grid-template-columns:44px 1fr 62px 86px;gap:6px;align-items:center;padding:5px 6px;border-bottom:1px dashed rgba(255,255,255,0.07);cursor:pointer}
+.ttr:hover{background:rgba(255,255,255,0.06)}.ttr.past{opacity:.5}.ttr.sel{background:rgba(255,179,0,0.15)}
+.ttr .tt{font-weight:700;font-variant-numeric:tabular-nums}.ttr .tn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ttr .tn b{margin-right:5px}
+.ttr .tj{font-size:11px;color:#cfe0e8}.ttr .tsx{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tsx.late{color:#ff9a7a}.tsx.ok{color:#8fe89a}.tsx.wait{color:#ffd54f}.tsx.done{color:var(--mut)}
 /* ---------- phones and small screens: compact top bar, one bottom sheet with tabs, bigger touch targets ---------- */
 #mtabs{display:none}
 @media (max-width: 760px), (max-height: 500px) {
@@ -177,8 +185,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 </div>
 
 <div id="side" class="hud win hidden">
-  <div class="winhead"><b>Trains</b><span class="hint">click a train to view it · set its signal and points here · drag to move</span><input type="range" class="opac" min="15" max="95" value="72" title="Transparency"></div>
+  <div class="winhead"><b>Trains</b><span class="hint">click a train to view it · set its signal here · drag to move</span><button class="btn sm" id="ttBtn" title="Show the timetable">📅 Timetable</button><input type="range" class="opac" min="15" max="95" value="72" title="Transparency"></div>
   <div id="trains"><div class="empty">No trains yet…</div></div>
+  <div id="ttview" class="hidden"></div>
 </div>
 
 <div id="diary" class="hud win hidden">
@@ -211,8 +220,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
     <div class="tag">STATION MASTER 3D</div>
     <h1 id="introName">Chandanpur<br/>Junction</h1>
     <h2>You run the station. Every train waits for your signal.</h2>
-    <p>Trains arrive from both sides on four main tracks, <b>A to D</b>, that run into the middle of the station. They stop at the <b>Outer</b> and <b>Home</b> signals until you clear a route. The station has <b>5 platforms and 3 loop lines</b>, a goods running line and a yard.</p>
-    <p>You set every route by hand: throw the <b>points</b> (tap a crossover on the panel, or the Route buttons on a train's card) so the path weaves around stabled rakes and waiting trains, then take the signal OFF. Trains follow the points exactly as they lie, curving smoothly from track to track. Wrong points mean run-throughs, wrong platforms or accidents.</p>
+    <p>Trains arrive from both sides on four main tracks, <b>A to D</b>, that run into the middle of the station. Passenger and express trains run to a <b>timetable</b> (📅 in the Trains window); goods trains come at random. They stop at the <b>Outer</b> and <b>Home</b> signals until you clear a route. The station has <b>5 platforms and 3 loop lines</b>, a goods running line and a yard.</p>
+    <p>You set every route by hand: throw the <b>points</b> (tap a crossover on the control panel) so the path weaves around stabled rakes and waiting trains, then take the signal OFF. Trains follow the points exactly as they lie, curving smoothly from track to track. Wrong points mean run-throughs, wrong platforms or accidents.</p>
 <ul>
       <li>The dashed line on the panel shows where each train will go with the points as set</li>
       <li><b>🛤 Route</b> on a train's card sets the whole route in one go (points + every signal) to the platform or line chosen on the card; <b>🛤 Depart</b> does the same for leaving; <b>✖</b> cancels</li>
@@ -1968,7 +1977,7 @@ class Train {
     this.type = type; this.cfg = TYPES[type]; this.dir = dir; this.stabled = type === 'stabled';
     this.job = opts.job || pickJob(type);
     this.halts = ['stop', 'terminate', 'originate', 'unload'].includes(this.job);
-    const nm = makeTrainName(type, this.job); this.number = nm.number; this.name = nm.name;
+    const nm = makeTrainName(type, this.job); this.number = opts.number || nm.number; this.name = opts.name || nm.name;
     this.expLine = this.stabled ? null : (opts.expLine ?? defaultExpLine(this));
     this.schedArr = null; this.schedDep = null; this.actArr = null;
     this.cars = []; let off = 0;
@@ -2490,17 +2499,6 @@ function lineFreeAtPlatform(n) {
   const z = LINE_Z[n];
   return !trains.some(t => t.bodyPoints(10).some(([x, zz]) => Math.abs(x) < 280 && Math.abs(zz - z) < 1));
 }
-function trySpawnOriginating() {
-  const lines = [2, 3, 4, 5, 6].filter(lineFreeAtPlatform);
-  if (!lines.length) return false;
-  const n = lines[Math.floor(Math.random() * lines.length)], dir = Math.random() < 0.5 ? 1 : -1, type = Math.random() < 0.5 ? 'express' : 'passenger';
-  const t = new Train(type, dir, LINE_Z[n], -HALT_U, { job: 'originate', expLine: n });
-  t.v = 0; t.halted = true; t.arrLine = n; t.dwell = 45; t.flags.whistle = true; t.schedDep = state.time + 45 + 120; t.sync();
-  trains.push(t); if (!selected) selected = t;
-  log(`Rake placed on PF ${LINE_PF[n]}: ${t.number} ${t.name} starts from here towards the ${dir > 0 ? 'East' : 'West'}.`, 'warn');
-  announceDeparture(t);
-  return true;
-}
 function corridorFree(c, dir) {
   const side = -dir;
   for (const t of trains) for (const [x, z] of t.bodyPoints(10)) {
@@ -2509,19 +2507,64 @@ function corridorFree(c, dir) {
   }
   return true;
 }
+// =====================================================================
+//  TIMETABLE — passenger and express trains run to a fixed timetable (arrivals, departures, through
+//  and terminating trains, each with its booked platform); goods trains still come at random.
+// =====================================================================
+const timetable = [];
+let ttUntil = 0;
+const leadTime = type => (2600 + 150) / (TYPES[type].vmax * 0.7) + 60;   // seconds from entering the section to the station
+function extendTimetable(until) {
+  let t = ttUntil, first = !ttUntil;
+  if (first) t = Math.ceil((state.time + 240) / 60) * 60;                        // first train due ~4 min after taking over
+  while (t < until) {
+    if (!first) t += Math.round(((100 + Math.random() * 110) * TRAFFIC) / 60) * 60;   // then one every ~2–3.5 min (normal traffic)
+    first = false;
+    const type = Math.random() < 0.55 ? 'express' : 'passenger';
+    const job = Math.random() < 0.2 ? 'originate' : pickJob(type);
+    const dir = Math.random() < 0.5 ? 1 : -1, nm = makeTrainName(type, job);
+    const busy = new Set(timetable.filter(e => Math.abs(e.t - t) < 420).map(e => e.pf));   // keep a platform free ~7 min apart
+    const free = [2, 3, 4, 5, 6].filter(n => !busy.has(n));
+    timetable.push({ t, type, job, dir, number: nm.number, name: nm.name, pf: pickR(free.length ? free : [2, 3, 4, 5, 6]), state: 'due', train: null });
+  }
+  ttUntil = t;
+}
+function spawnTimetabled(e) {
+  if (trains.filter(t => !t.stabled && !t.isEngine).length >= 7) return;          // section full: it waits (and runs late)
+  if (e.job === 'originate') {
+    const lines = [e.pf, ...[2, 3, 4, 5, 6].filter(n => n !== e.pf)].filter(lineFreeAtPlatform);
+    if (!lines.length) return;
+    const n = lines[0], t = new Train(e.type, e.dir, LINE_Z[n], -HALT_U, { job: 'originate', expLine: n, number: e.number, name: e.name });
+    t.v = 0; t.halted = true; t.arrLine = n; t.dwell = Math.max(30, e.t - state.time - 20); t.flags.whistle = true; t.schedDep = e.t; t.sync();
+    trains.push(t); e.state = 'running'; e.train = t; if (!selected) selected = t;
+    log(`Rake placed on PF ${LINE_PF[n]}${n !== e.pf ? ` (booked PF ${LINE_PF[e.pf]} was occupied)` : ''}: ${t.number} ${t.name} departs ${fmtClock(e.t)} towards the ${e.dir > 0 ? 'East' : 'West'}.`, 'warn');
+    announceDeparture(t); return;
+  }
+  const free = CORR.filter(c => corridorFree(c, e.dir) && TRACK_MODE[c.k][e.dir > 0 ? 'W' : 'E'] !== 'dep');
+  if (!free.length) return;
+  const c = free.find(c => c.z === LINE_Z[e.pf]) || free[Math.floor(Math.random() * free.length)];   // prefer the main track that runs straight into its platform
+  const t = new Train(e.type, e.dir, c.z, 2600, { job: e.job, expLine: e.pf, number: e.number, name: e.name });
+  t.schedArr = e.t; trains.push(t); e.state = 'running'; e.train = t; if (!selected) selected = t;
+  log(`Section Controller: line clear given for ${t.number} ${t.name} (${t.cfg.label}, booked ${fmtClock(e.t)}, PF ${LINE_PF[e.pf]}) from the ${e.dir > 0 ? 'West' : 'East'} on track ${c.k} — ${JOB_LABEL[t.job]}. Outer O${c.k}${e.dir > 0 ? 'E' : 'W'}.`, 'warn');
+}
+function runTimetable() {
+  if (ttUntil < state.time + 3 * 3600) extendTimetable(state.time + 5 * 3600);
+  for (const e of timetable) {
+    if (e.state === 'due' && state.time >= e.t - (e.job === 'originate' ? 170 : leadTime(e.type))) spawnTimetabled(e);
+    else if (e.state === 'running' && !trains.includes(e.train)) e.state = 'gone';
+  }
+}
+// goods trains: random, between the timetabled trains
 function trySpawn() {
   if (trains.filter(t => !t.stabled && !t.isEngine).length >= 6) return false;
-  if (!state.first && Math.random() < 0.22 && trySpawnOriginating()) return true;
-  const r = Math.random(); const type = r < 0.42 ? 'express' : r < 0.75 ? 'passenger' : 'goods';
   const startU = state.first ? 2100 : 2600;
   for (const dir of Math.random() < 0.5 ? [1, -1] : [-1, 1]) {
     const free = CORR.filter(c => corridorFree(c, dir) && TRACK_MODE[c.k][dir > 0 ? 'W' : 'E'] !== 'dep');
     if (!free.length) continue;
     const c = free[Math.floor(Math.random() * free.length)];
-    const t = new Train(type, dir, c.z, startU); trains.push(t); state.first = false;
-    t.schedArr = Math.round((state.time + (startU + 150) / (t.cfg.vmax * 0.7) + 90 - (Math.floor(Math.random() * 9) - 2) * 60) / 60) * 60;
+    const t = new Train('goods', dir, c.z, startU); trains.push(t); state.first = false;
     if (!selected) selected = t;
-    log(`Section Controller: line clear given for ${t.number} ${t.name} (${t.cfg.label}) from the ${dir > 0 ? 'West' : 'East'} on track ${c.k} — ${JOB_LABEL[t.job]}. Outer O${c.k}${dir > 0 ? 'E' : 'W'}, home H${c.k}${dir > 0 ? 'E' : 'W'}.`, 'warn');
+    log(`Section Controller: goods ${t.number} ${t.name} coming from the ${dir > 0 ? 'West' : 'East'} on track ${c.k} (not timetabled) — ${JOB_LABEL[t.job]}. Outer O${c.k}${dir > 0 ? 'E' : 'W'}.`, 'warn');
     return true;
   }
   return false;
@@ -2579,7 +2622,8 @@ function checkCollisions() {
 function simStep(h) {
   state.time += h;
   state.nextSpawn -= h;
-  if (state.nextSpawn <= 0) state.nextSpawn = trySpawn() ? (40 + Math.random() * 40) * TRAFFIC : 8;
+  if (state.nextSpawn <= 0) state.nextSpawn = trySpawn() ? (150 + Math.random() * 150) * TRAFFIC : 10;   // goods: random
+  runTimetable();
   for (const t of trains) t.update(h);
   updateRoutes();
   checkCollisions();
@@ -2649,7 +2693,6 @@ function cardFor(t) {
   el.innerHTML = `<div class="trow1"><span class="sdot"></span><span class="no"></span><span class="nm"></span><span class="tm"></span><span class="dly"></span><button class="more" data-act="more" title="More details">▼</button></div>
     <div class="tprep"></div>
     <div class="tctl"><button class="btn sm" data-act="view" title="Follow this train">🎥 View</button><button class="btn sm" data-act="cab" title="Ride in the loco cab">🚆</button><button class="btn sm" data-act="route" title="Set the whole route in one go: points + all signals (arrival to the chosen line, or departure)">🛤 Route</button><button class="btn sm" data-act="unroute" title="Cancel: put this train's signals back to ON">✖</button><button class="btn sm sigb" data-act="sig"></button><button class="btn sm" data-act="stop" title="Order the driver to stop / go on">⏹ Stop</button><button class="btn sm" data-act="rev" title="Reverse: change ends and shunt back (set the points first) — e.g. back into a yard">⇄</button><button class="btn sm" data-act="cpl" title="Couple to the standing rake just ahead">🔗 Couple</button><button class="btn sm" data-act="ucpl" title="Uncouple the engine — the rake stays standing here">✂ Uncouple</button><span class="pfl" data-act="none" title="Expected platform / line"><select class="pfsel" data-act="none"></select></span></div>
-    <div class="tpts"></div>
     <div class="tmore"><div class="tinfo"></div><div class="tstat"></div><div class="tsched"></div><div class="tdest"></div></div>`;
   const sel = el.querySelector('.pfsel');
   if (t.stabled) el.querySelector('.pfl').style.display = 'none';
@@ -2736,16 +2779,39 @@ function renderTrainList() {
     ucb.style.display = !t.stabled && t.canUncouple() ? '' : 'none';
     ucb.disabled = !t.canUncouple(); ucb.style.opacity = ucb.disabled ? 0.45 : 1;
     el.querySelector('.pfl').style.display = t.stabled || t.isEngine || t.exYard ? 'none' : '';
-    // facing points ahead: set the route right from here
-    const facing = t.stabled ? [] : t.pred.facing.filter(f => f.p - t.p < 1400).slice(0, 6);
-    const sig = facing.map(f => f.c.id + POINTS[f.c.id]).join(',');
-    const pts = el.querySelector('.tpts');
-    if (pts.dataset.sig !== sig) {
-      pts.dataset.sig = sig;
-      pts.innerHTML = facing.length ? '<span class="lbl">Route:</span>' + facing.map(f => `<button class="chip ${POINTS[f.c.id] === 'R' ? 'r' : ''}" data-act="pt" data-pt="${f.c.id}">${f.c.id} ${POINTS[f.c.id]}</button>`).join('') : '';
-    }
+    // (points are thrown on the control panel by tapping a crossover — no point list on the cards)
   });
 }
+// ---------- timetable view (Trains window) ----------
+let showTT = false;
+$('ttBtn').addEventListener('click', () => {
+  showTT = !showTT; $('ttview').classList.toggle('hidden', !showTT); $('trains').classList.toggle('hidden', showTT);
+  $('ttBtn').textContent = showTT ? '🚆 Trains' : '📅 Timetable'; renderTimetable();
+});
+function ttStatus(e) {
+  const t = e.train, mins = s => Math.round(s / 60);
+  if (e.state === 'gone') return ['Left', 'done'];
+  if (e.state === 'due') { const lt = mins(state.time - e.t); return state.time >= e.t - (e.job === 'originate' ? 170 : leadTime(e.type)) ? ['Waiting for line' + (lt > 0 ? ` +${lt}` : ''), 'wait'] : ['Due', 'ok']; }
+  if (e.job === 'originate') {
+    if (t.p > STARTER_U) return ['Departed', 'done'];
+    const lt = mins(state.time - e.t); return [`On PF ${LINE_PF[t.arrLine] ?? '?'}` + (lt > 0 ? ` · late ${lt}` : ''), lt > 0 ? 'late' : 'ok'];
+  }
+  if (t.actArr != null) { if (t.p > STARTER_U) return ['Departed', 'done']; return [t.halted ? `On ${lineShort(t.arrLine || t.expLine)}` : 'In station', 'ok']; }
+  const lt = mins(t.eta - e.t); return [lt > 0 ? `Running · late ${lt}` : 'Running · on time', lt > 0 ? 'late' : 'ok'];
+}
+function renderTimetable() {
+  if (!showTT) return;
+  const rows = timetable.filter(e => e.t > state.time - 900 || e.state === 'running').slice(0, 16);
+  $('ttview').innerHTML = '<div class="tth"><span>Time</span><span>Train</span><span>Does</span><span>Status</span></div>' + (rows.map((e, i) => {
+    const [st, cls] = ttStatus(e);
+    const does = e.job === 'originate' ? `Dep PF ${LINE_PF[e.pf]}` : e.job === 'through' ? 'Passes' : e.job === 'terminate' ? `Term PF ${LINE_PF[e.pf]}` : `Stop PF ${LINE_PF[e.pf]}`;
+    return `<div class="ttr${e.state === 'gone' ? ' past' : ''}${e.train && e.train === selected ? ' sel' : ''}" data-i="${timetable.indexOf(e)}"><span class="tt">${fmtClock(e.t)}</span><span class="tn"><b>${e.number}</b>${e.name} · ${e.dir > 0 ? 'from W' : 'from E'}</span><span class="tj">${does}</span><span class="tsx ${cls}">${st}</span></div>`;
+  }).join('') || '<div class="empty">Timetable starts when you take over duty.</div>');
+}
+$('ttview').addEventListener('click', e => {
+  const r = e.target.closest('.ttr'); if (!r) return;
+  const en = timetable[+r.dataset.i]; if (en && en.train && trains.includes(en.train)) { selected = en.train; renderTimetable(); }
+});
 $('trains').addEventListener('click', e => {
   const card = e.target.closest('.tcard'); if (!card) return;
   const t = card.trainRef; if (!trains.includes(t)) return;
@@ -3255,7 +3321,7 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), shTarget = new THREE.
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, clock.getDelta());
-  if (state.running && introFresh) { introFresh = false; for (const t of trains) t.dispose(); trains.length = 0; selected = null; state.nextSpawn = 3; for (const k in POINTS) POINTS[k] = 'N'; routes.length = 0; refreshAspects(); setupYards(); }
+  if (state.running && introFresh) { introFresh = false; for (const t of trains) t.dispose(); trains.length = 0; selected = null; state.nextSpawn = 3; for (const k in POINTS) POINTS[k] = 'N'; routes.length = 0; timetable.length = 0; ttUntil = 0; state.nextSpawn = 90; refreshAspects(); setupYards(); }
   const simDt = state.running ? dt * state.speed : (dt * 1);
   if (simDt > 0) {
     if (state.running) { const n = Math.ceil(simDt / 0.05); for (let i = 0; i < n; i++) simStep(simDt / n); }
@@ -3302,7 +3368,7 @@ function frame() {
   // UI
   uiT -= dt; panelT -= dt;
   if (state.running && uiT <= 0) {
-    uiT = 0.25; renderTrainList();
+    uiT = 0.25; renderTrainList(); renderTimetable();
     $('sClock').textContent = fmtClock(state.time); $('sScore').textContent = Math.round(state.score);
     $('sHandled').textContent = state.handled; $('sDelay').textContent = fmtDur(state.delay);
   }
