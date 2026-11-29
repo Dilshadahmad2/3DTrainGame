@@ -555,7 +555,7 @@ const MAT = {
   relay: std(0x9aa3a6, { metalness: 0.4, roughness: 0.55 }),
   black: std(0x18191b, { roughness: 0.6 }),
   darkMetal: std(0x2a2c2f, { metalness: 0.45, roughness: 0.6 }),
-  wheel: std(0x3a3a3a, { metalness: 0.7, roughness: 0.4 }),
+  wheel: std(0x34312e, { metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide }),
   spring: std(0x5c5c40, { metalness: 0.5, roughness: 0.5 }),
   axlebox: std(0xb59a2a, { roughness: 0.6 }),
   white: std(0xf0efe9),
@@ -756,26 +756,47 @@ function legZ(legs, p) {
   gravel(1020, 38, 0, -82, 0.014);
   gravel(TRACK_HALF * 2, 30, 0, 25, 0.008);
 
-  const sh = new THREE.Shape(); sh.moveTo(-2.45, 0); sh.lineTo(2.45, 0); sh.lineTo(1.75, 0.4); sh.lineTo(-1.75, 0.4); sh.closePath();
-  const ballastMat = new THREE.MeshStandardMaterial({ map: texRepeat(gravelTex, 0.45, 0.45), roughness: 1 });
+  // track bed: ballast bank (crib level just below the sleeper tops, sloping shoulders) on a wider compacted-earth formation
+  const sh = new THREE.Shape();
+  sh.moveTo(-3.05, 0); sh.lineTo(3.05, 0); sh.lineTo(2.3, 0.43); sh.lineTo(2.1, 0.5); sh.lineTo(-2.1, 0.5); sh.lineTo(-2.3, 0.43); sh.closePath();
+  const fm = new THREE.Shape(); fm.moveTo(-3.8, 0); fm.lineTo(3.8, 0); fm.lineTo(3.35, 0.08); fm.lineTo(-3.35, 0.08); fm.closePath();
+  const soilTex = (() => {
+    const [c, g] = makeCanvas(256, 256); g.fillStyle = '#7c6a52'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 3000; i++) { const l = 30 + rand() * 30; g.fillStyle = `hsl(${28 + rand() * 12},${18 + rand() * 14}%,${l}%)`; g.fillRect(rand() * 256, rand() * 256, 1 + rand() * 3, 1 + rand() * 3); }
+    return toTex(c);
+  })();
+  const formationMat = new THREE.MeshStandardMaterial({ map: texRepeat(soilTex, 0.5, 0.5), roughness: 1 });
+  const ballastMat = new THREE.MeshStandardMaterial({ map: texRepeat(gravelTex, 0.6, 0.6), color: 0xe6ddd0, roughness: 1 });
   const ballastPlain = new THREE.MeshStandardMaterial({ map: texRepeat(gravelTex, 0.8, 0.8), roughness: 1 });
+  // flat-bottom rail (52 kg style): rusty foot + web, polished rounded head — extruded along each straight
+  const railFootWeb = new THREE.Shape(), railHead = new THREE.Shape();
+  [[-0.075, 0.575], [0.075, 0.575], [0.075, 0.584], [0.013, 0.598], [0.009, 0.655], [-0.009, 0.655], [-0.013, 0.598], [-0.075, 0.584]].forEach(([z, y], i) => i ? railFootWeb.lineTo(z, y) : railFootWeb.moveTo(z, y));
+  [[-0.034, 0.655], [0.034, 0.655], [0.036, 0.688], [0.029, 0.7], [-0.029, 0.7], [-0.036, 0.688]].forEach(([z, y], i) => i ? railHead.lineTo(z, y) : railHead.moveTo(z, y));
+  const railStraight = (x0, x1, z) => {
+    for (const [shape, mat] of [[railFootWeb, MAT.railWeb], [railHead, MAT.rail]]) {
+      const g = new THREE.ExtrudeGeometry(shape, { depth: x1 - x0, bevelEnabled: false }); g.rotateY(Math.PI / 2);
+      cb.add(g, mat, M(x0, 0, z));
+    }
+  };
   const sleeperMs = [];
   const cb = new Builder();
   const NEAR = HQ ? 900 : 600;
   const spacing = x => Math.abs(x) < NEAR ? 0.65 : HQ ? 1.3 : 1.7;
-  // rail = polished head + rusty web + foot
-  const railRun = (a, b, w = 1) => {
-    cb.beam(MAT.rail, a.clone().setY(RAIL_TOP - 0.022), b.clone().setY(RAIL_TOP - 0.022), 0.045, 0.072);
-    cb.beam(MAT.railWeb, a.clone().setY(RAIL_TOP - 0.1), b.clone().setY(RAIL_TOP - 0.1), 0.11, 0.04);
-    if (w) cb.beam(MAT.railSide, a.clone().setY(0.575), b.clone().setY(0.575), 0.035, 0.15);
+  // rail along a curve, in short pieces: polished head + rusty web + foot
+  const railRun = (a, b) => {
+    cb.beam(MAT.rail, a.clone().setY(0.678), b.clone().setY(0.678), 0.044, 0.07);
+    cb.beam(MAT.railWeb, a.clone().setY(0.625), b.clone().setY(0.625), 0.062, 0.02);
+    cb.beam(MAT.railWeb, a.clone().setY(0.582), b.clone().setY(0.582), 0.016, 0.15);
   };
 
   for (const s of SEGS) {
     const len = s.x1 - s.x0, cx = (s.x0 + s.x1) / 2;
     const bg = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false }); bg.translate(0, 0, -len / 2); bg.rotateY(Math.PI / 2);
-    cb.add(bg, ballastMat, M(cx, 0, s.z));
+    cb.add(bg, ballastMat, M(cx, 0.01, s.z));
+    const fg = new THREE.ExtrudeGeometry(fm, { depth: len + 4, bevelEnabled: false }); fg.translate(0, 0, -(len + 4) / 2); fg.rotateY(Math.PI / 2);
+    cb.add(fg, formationMat, M(cx, 0, s.z));
     for (let x = s.x0 + 0.34; x < s.x1; x += spacing(x)) sleeperMs.push(new THREE.Matrix4().makeTranslation(x, 0.47, s.z));
-    for (const o of [-0.838, 0.838]) railRun(V(s.x0, 0, s.z + o), V(s.x1, 0, s.z + o));
+    for (const o of [-0.838, 0.838]) railStraight(s.x0, s.x1, s.z + o);
   }
   // crossovers: smooth S-curves, rails/sleepers/ballast follow the same curve the trains use
   for (const c of XOVERS) {
@@ -787,8 +808,23 @@ function legZ(legs, p) {
     const step = 2.5;
     for (let x = c.x1 - 2; x < c.x2 + 2; x += step) {
       const a = P(x), b = P(x + step), t = b.clone().sub(a).normalize(), n = V(-t.z, 0, t.x);
-      for (const o of [-0.838, 0.838]) railRun(a.clone().addScaledVector(n, o), b.clone().addScaledVector(n, o).addScaledVector(t, 0.04), 0);
-      cb.beam(ballastPlain, a.clone().setY(0.2), b.clone().addScaledVector(t, 0.4).setY(0.2), 0.4, 3.6);
+      for (const o of [-0.838, 0.838]) railRun(a.clone().addScaledVector(n, o), b.clone().addScaledVector(n, o).addScaledVector(t, 0.04));
+      cb.beam(ballastPlain, a.clone().setY(0.255), b.clone().addScaledVector(t, 0.4).setY(0.255), 0.49, 4.4);
+    }
+    // switch and crossing details at both ends: stretcher bars at the toe, a cast crossing nose (frog) where the
+    // turnout rail crosses the straight rail, and check rails opposite the frog
+    for (const [xs, zs, xe, ze] of [[c.x1, c.z1, c.x2, c.z2], [c.x2, c.z2, c.x1, c.z1]]) {
+      const s = Math.sign(ze - zs), dx = Math.sign(xe - xs), zf = x => sCurve(x, c.x1, c.x2, c.z1, c.z2);
+      for (const k of [0.7, 2.2]) cb.box(MAT.darkMetal, xs + dx * k, 0.6, zs, 0.06, 0.04, 1.6);
+      cb.box(MAT.darkMetal, xs + dx * 1.4, 0.59, zs + s * 1.15, 1.6, 0.05, 0.12);            // drive rod to the point machine
+      let xfrog = null;
+      for (let k = 0; k <= 200; k++) { const x = xs + (xe - xs) * k / 200; if (Math.abs(zf(x) - zs) >= 1.676) { xfrog = x; break; } }
+      if (xfrog == null) continue;
+      const slope = Math.atan2(zf(xfrog + dx * 0.5) - zf(xfrog - dx * 0.5), dx);
+      cb.box(std(0x3a3632, { metalness: 0.6, roughness: 0.5 }), xfrog, 0.64, zs + s * 0.838, 3.2, 0.12, 0.34, -slope / 2);   // crossing nose
+      cb.box(MAT.rail, xfrog, 0.69, zs + s * 0.838, 2.4, 0.02, 0.08, -slope / 2);
+      cb.box(MAT.railWeb, xfrog, 0.64, zs - s * (0.838 - 0.075), 4.5, 0.1, 0.05);            // check rail, straight side
+      cb.box(MAT.railWeb, xfrog, 0.64, zf(xfrog) + s * (0.838 - 0.075), 4.5, 0.1, 0.05, -slope);   // check rail, turnout side
     }
     // point machines beside both switches
     if (c.fixed) continue;
@@ -1352,18 +1388,54 @@ function locoTextures(base, stripe, num) {
   return { side, front: toTex(c2, { wrap: false }) };
 }
 
+// ---------- bogies: real wheel profile (flange + coned tread, dished web, hub), shaped side frames, coil springs ----------
+const _wheelGeo = new Map();
+function wheelGeo(r, side) {   // lathe profile: radius vs. distance along the axle (flange on the inner face)
+  const key = r + ':' + side; if (_wheelGeo.has(key)) return _wheelGeo.get(key);
+  const P = [[0.001, -0.06], [0.13, -0.06], [0.15, -0.035], [0.17, -0.01], [r * 0.7, 0.03], [r - 0.07, 0.012], [r - 0.03, 0.0],
+    [r + 0.034, 0.0], [r + 0.036, 0.014], [r + 0.012, 0.03], [r + 0.002, 0.045], [r - 0.004, 0.13], [r - 0.03, 0.135],
+    [r - 0.06, 0.13], [r * 0.72, 0.085], [0.2, 0.08], [0.16, 0.11], [0.12, 0.16], [0.001, 0.16]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(P, HQ ? 18 : 12); g.rotateX(side > 0 ? Math.PI / 2 : -Math.PI / 2);
+  _wheelGeo.set(key, g); return g;
+}
+const _frameGeo = new Map();
+function sideFrameGeo(axles, spacing, r) {   // side frame outline: top chord, pedestals at every axle, bolster drop in the middle
+  const key = [axles, spacing, r].join(':'); if (_frameGeo.has(key)) return _frameGeo.get(key);
+  const half = (axles - 1) * spacing / 2, L = half * 2 + 1.5, top = r + 0.44, base = r + 0.17, s = new THREE.Shape();
+  s.moveTo(-L / 2, top); s.lineTo(L / 2, top); s.lineTo(L / 2 + 0.05, base + 0.08); s.lineTo(L / 2 - 0.1, base);
+  const drops = [];
+  for (let i = axles - 1; i >= 0; i--) drops.push([-half + i * spacing, 0.34, r - 0.1]);
+  if (axles === 2) drops.splice(1, 0, [0, 0.5, r + 0.02]);
+  for (const [x, w, y] of drops) { s.lineTo(x + w + 0.12, base); s.lineTo(x + w, y); s.lineTo(x - w, y); s.lineTo(x - w - 0.12, base); }
+  s.lineTo(-L / 2 + 0.1, base); s.lineTo(-L / 2 - 0.05, base + 0.08); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.13, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
+  g.translate(0, 0, -0.065); _frameGeo.set(key, g); return g;
+}
+const coilGeo = new THREE.TorusGeometry(1, 0.22, 4, 8).rotateX(Math.PI / 2);
+const treadGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);   // open ring: only the running surface is polished
+const bogieMat = std(0x2d2f31, { metalness: 0.5, roughness: 0.55 }), brakeMat = std(0x4a3b30, { roughness: 0.8 }), damperMat = std(0xc9a227, { roughness: 0.5 });
 function bogie(b, bx, axles, spacing, r) {
   const half = (axles - 1) * spacing / 2;
-  b.box(MAT.darkMetal, bx, r + 0.28, 0, half * 2 + 1.2, 0.3, 2.0);
-  for (const sz of [-1, 1]) b.box(MAT.darkMetal, bx, r + 0.12, sz * 1.03, half * 2 + 1.5, 0.42, 0.16);
+  for (const sz of [-1, 1]) b.add(sideFrameGeo(axles, spacing, r), bogieMat, M(bx, 0, sz * 1.1));
+  // transoms + bolster across the bogie
+  for (const dx of axles === 2 ? [-0.55, 0.55] : [-spacing / 2, spacing / 2]) b.box(bogieMat, bx + dx, r + 0.28, 0, 0.22, 0.2, 2.1);
+  b.box(bogieMat, bx, r + 0.42, 0, 0.6, 0.18, 2.4);
+  for (const sz of [-1, 1]) {   // secondary springs on the bolster ends, with a yellow vertical damper
+    for (let k = 0; k < 4; k++) b.add(coilGeo, MAT.spring, M(bx, r + 0.09 + k * 0.08, sz * 1.1, 0, 0, 0, 0.11, 0.11, 0.11));
+    b.cyl(damperMat, bx + 0.32, r + 0.22, sz * 1.22, 0.04, 0.34); b.cyl(MAT.darkMetal, bx + 0.32, r + 0.06, sz * 1.22, 0.05, 0.1);
+  }
   for (let i = 0; i < axles; i++) {
     const ax = bx - half + i * spacing;
-    b.cylZ(MAT.steel, ax, r, 0, 0.08, 1.9);
+    b.cylZ(MAT.steel, ax, r, 0, 0.075, 1.78);                                            // axle
     for (const sz of [-1, 1]) {
-      b.cylZ(MAT.wheel, ax, r, sz * 0.8, r, 0.13);
-      b.box(MAT.axlebox, ax, r, sz * 1.14, 0.32, 0.3, 0.12);
-      b.cyl(MAT.spring, ax, r + 0.42, sz * 1.05, 0.1, 0.32);
+      b.add(wheelGeo(r, sz), MAT.wheel, M(ax, r, sz * 0.735));                            // wheel (flange inboard)
+      b.add(treadGeo, MAT.rail, M(ax, r, sz * 0.82, Math.PI / 2, 0, 0, r + 0.002, 0.08, r + 0.002));   // polished tread
+      b.add(G.cyl, MAT.axlebox, M(ax, r, sz * 1.0, Math.PI / 2, 0, 0, 0.15, 0.22, 0.15));            // axlebox housing
+      b.add(G.cyl, MAT.darkMetal, M(ax, r, sz * 1.115, Math.PI / 2, 0, 0, 0.11, 0.03, 0.11));        // end cover
+      for (const dx of [-0.38, 0.38]) for (let k = 0; k < 2; k++) b.add(coilGeo, MAT.spring, M(ax + dx, r + 0.06 + k * 0.07, sz * 1.0, 0, 0, 0, 0.075, 0.075, 0.075));   // primary springs
+      for (const dx of [-1, 1]) b.box(brakeMat, ax + dx * (r + 0.07), r, sz * 0.8, 0.07, 0.34, 0.12);   // brake blocks on the tread
     }
+    for (const dx of [-1, 1]) b.box(MAT.darkMetal, ax + dx * (r + 0.13), r, 0, 0.05, 0.08, 1.75);       // brake beams
   }
 }
 function buffers(b, xFace, s) {
