@@ -202,13 +202,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 </div>
 
 <div id="side" class="hud win hidden">
-  <div class="winhead"><b>Trains</b><span class="hint">click a train to view it · set its signal here · drag to move</span><button class="btn sm" id="ttBtn" title="Show the timetable">📅 Timetable</button><input type="range" class="opac" min="15" max="95" value="72" title="Transparency"></div>
+  <div class="winhead"><b>Trains</b><span class="hint">click a train to view it · set its signal here · drag to move</span><button class="btn sm" id="ttBtn" title="Show the timetable">📅 Timetable</button><input type="range" class="opac" min="15" max="95" value="90" title="Transparency"></div>
   <div id="trains"><div class="empty">No trains yet…</div></div>
   <div id="ttview" class="hidden"></div>
 </div>
 
 <div id="diary" class="hud win hidden">
-  <div class="winhead"><b>Station diary</b><span class="hint">announcements, orders and events · drag to move</span><input type="range" class="opac" min="15" max="95" value="72" title="Transparency"></div>
+  <div class="winhead"><b>Station diary</b><span class="hint">announcements, orders and events · drag to move</span><input type="range" class="opac" min="15" max="95" value="90" title="Transparency"></div>
   <div id="log"></div>
 </div>
 
@@ -2478,8 +2478,11 @@ function clickSignal(sig) {
   if (!sig.cleared) {
     if (sig.kind === 'home' && !sig.routeLine) { toast(`${sig.id}: the points lead nowhere — set a route first`); beep(180); return; }
     const r = buildRoute(sig);
-    const clash = routes.find(o => cellsHit(r.cells, o.cells));
-    if (clash) { toast(`${sig.id} refused: route crosses the locked route of ${routeName(clash)}`); log(`${sig.id} refused — conflicts with the locked route of ${routeName(clash)}.`, 'bad'); beep(180); return; }
+    // a crossing route that no train has entered yet gives way (its signal goes back ON); one in use does not
+    for (const clash of routes.filter(o => cellsHit(r.cells, o.cells))) {
+      const no = releaseUnentered(clash, `${sig.id} was cleared across its route`);
+      if (no) { toast(`${sig.id} refused: ${no}`); log(`${sig.id} refused — crosses a route in use (${no}).`, 'bad'); beep(180); return; }
+    }
     // a shunt signal may lead onto an occupied line (to couple to a rake); main signals may not
     const occ = sig.kind === 'shunt' ? null : trains.find(t => !(t.dir === sig.dir && t.p < r.p0 + 2) && cellsHit(r.cells, t.bodyPoints(5)));
     if (occ) { toast(`${sig.id} refused: route occupied by ${occ.number}`); log(`${sig.id} refused — ${occ.number} is standing on the route.`, 'bad'); beep(180); return; }
@@ -2504,6 +2507,17 @@ function updateRoutes() {
   }
 }
 const lockedBy = id => routes.find(r => r.pts.has(id));
+// a train about to reach signal s (so it must not be put back to ON under its nose)
+function trainNear(s) {
+  return trains.find(t => !t.stabled && t.dir === s.dir && (() => { const ds = s.x * s.dir - t.p; return ds > 0 && (ds < 150 || (ds < 450 && t.v > 1)); })());
+}
+// put back to ON a route no train has entered yet (returns why not, or null when released)
+function releaseUnentered(r, why) {
+  if (r.train) return `${r.train.number} is running on that route`;
+  const near = trainNear(r.sig); if (near) return `${near.number} is too close to ${r.sig.id}`;
+  r.sig.cleared = false; routes.splice(routes.indexOf(r), 1); refreshAspects();
+  log(`${r.sig.id} put back to ON automatically — ${why}`, 'warn'); return null;
+}
 
 function pointOccupiedBy(c) {
   for (const t of trains) {
@@ -2517,8 +2531,12 @@ function pointOccupiedBy(c) {
 function togglePoint(id) {
   if (!state.running) return;
   const c = XO_BY_ID[id]; if (!c || c.fixed) return;
-  const lk = lockedBy(id);
-  if (lk) { toast(`Point ${id} is locked in the route of ${routeName(lk)}`); beep(180); return; }
+  // a point in a route no train has entered yet: that signal goes back ON and the point moves;
+  // under a train (or with a train right at the signal) it stays locked
+  for (const r of routes.filter(r => r.pts.has(id))) {
+    const no = releaseUnentered(r, `point ${id} was moved`);
+    if (no) { toast(`Point ${id} is locked: ${no}`); beep(180); refreshAspects(); return; }
+  }
   const occ = pointOccupiedBy(c);
   if (occ) { toast(`Point ${id} is occupied by ${occ.number}`); beep(180); return; }
   POINTS[id] = POINTS[id] === 'N' ? 'R' : 'N';
@@ -3033,9 +3051,10 @@ function drawPanel() {
       g.strokeStyle = `rgba(255,179,0,${0.25 + 0.35 * pulse})`; g.lineWidth = 18 + 6 * pulse; path(); g.stroke();
       g.strokeStyle = '#ffffff'; g.lineWidth = 10; path(); g.stroke();
     }
-    // occupied track in red under the train, then one white block per vehicle
-    g.strokeStyle = t.stabled ? 'rgba(200,120,70,0.5)' : 'rgba(255,50,40,0.35)'; g.lineWidth = 9; path(); g.stroke();
-    g.strokeStyle = t.stabled ? '#c27a45' : '#ff3b30'; g.lineWidth = 3; path(); g.stroke();
+    // occupied track under the train in the train's own type colour, then one block per vehicle
+    { const sy = TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
+      g.globalAlpha = 0.35; g.strokeStyle = sy.col; g.lineWidth = 9; path(); g.stroke(); g.globalAlpha = 1;
+      g.strokeStyle = sy.loco; g.lineWidth = 3; path(); g.stroke(); }
     const k = Math.abs(PX(100) - PX(0)) / 100;                       // pixels per metre at this zoom
     // symbol by train type: colour of the vehicles, a solid engine block, and a lettered badge at the front
     const sym = TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
