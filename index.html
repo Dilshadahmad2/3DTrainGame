@@ -147,6 +147,16 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
   .introbox h1{font-size:30px}.introbox h2{font-size:15px}.introbox p{font-size:13px}.introbox ul{font-size:12px}
   .setbox{width:92vw;max-height:90vh;overflow:auto}
 }
+/* ---- train cards as separate framed blocks: type-colour stripe, header strip, controls strip, details ---- */
+.tcard{flex-shrink:0;padding:0!important;margin-bottom:9px!important;overflow:hidden;background:rgba(14,20,26,0.82)!important;border:1px solid rgba(255,255,255,0.12)!important;border-left:4px solid var(--tc,#8a97a0)!important;border-radius:9px!important}
+.tcard:hover{background:rgba(24,32,40,0.9)!important}
+.tcard.sel{border-color:var(--acc)!important;border-left:4px solid var(--tc,#8a97a0)!important;background:rgba(40,32,10,0.88)!important}
+.tcard .trow1{padding:6px 9px;background:rgba(255,255,255,0.07);border-bottom:1px solid rgba(255,255,255,0.09)}
+.tcard .tprep{margin:0;padding:5px 9px 0}
+.tcard .tctl{margin:0;padding:6px 9px 7px}
+.tcard .tmore{margin:0;padding:6px 9px 8px;border-top:1px solid rgba(255,255,255,0.09);background:rgba(0,0,0,0.25)}
+.tbadge{flex:0 0 18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#111;background:var(--tc,#8a97a0)}
+.tbadge:empty{display:none}
 </style>
 <script type="importmap">
 { "imports": {
@@ -203,7 +213,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 </div>
 
 <div id="panelwrap" class="hud win hidden">
-  <div class="winhead"><b>Panel</b><span class="hint">click A–D at the edges = main line beyond the Outer: arrivals / departures only · click a train = select · click signal = ON/OFF · click a crossover = throw point (green = set) · wheel = zoom · drag = pan · drag corner = resize · H = hide</span><button class="btn sm" id="pzOut" title="Zoom out">−</button><button class="btn sm" id="pzIn" title="Zoom in">+</button><button class="btn sm" id="pzStation">Station</button><button class="btn sm" id="pzFit">Fit all</button><input type="range" class="opac" min="10" max="98" value="90" title="Transparency"></div>
+  <div class="winhead"><b>Panel</b><span class="hint">click B / C at the edges = main line beyond the Outer: arrivals / departures only · click a train = select · click signal = ON/OFF · click a crossover = throw point (green = set) · wheel = zoom · drag = pan · drag corner = resize · H = hide</span><button class="btn sm" id="pzOut" title="Zoom out">−</button><button class="btn sm" id="pzIn" title="Zoom in">+</button><button class="btn sm" id="pzStation">Station</button><button class="btn sm" id="pzFit">Fit all</button><input type="range" class="opac" min="10" max="98" value="90" title="Transparency"></div>
   <canvas id="panel"></canvas>
 </div>
 
@@ -230,12 +240,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
     <div class="tag">STATION MASTER 3D</div>
     <h1 id="introName">Chandanpur<br/>Junction</h1>
     <h2>You run the station. Every train waits for your signal.</h2>
-    <p>Trains arrive from both sides on four main tracks, <b>A to D</b>, that run into the middle of the station. Passenger and express trains run to a <b>timetable</b> (📅 in the Trains window); goods trains come at random. They stop at the <b>Outer</b> and <b>Home</b> signals until you clear a route. The station has <b>5 platforms and 3 loop lines</b>, a goods running line and a yard.</p>
+    <p>Trains arrive from both sides on a double line that opens out into four main tracks, <b>A to D</b>, running into the middle of the station. Passenger and express trains run to a <b>timetable</b> (📅 in the Trains window); goods trains come at random. They stop at the <b>Outer</b> and <b>Home</b> signals until you clear a route. The station has <b>5 platforms and 3 loop lines</b>, a goods running line and a yard.</p>
     <p>You set every route by hand: throw the <b>points</b> (tap a crossover on the control panel) so the path weaves around stabled rakes and waiting trains, then take the signal OFF. Trains follow the points exactly as they lie, curving smoothly from track to track. Wrong points mean run-throughs, wrong platforms or accidents.</p>
 <ul>
       <li>The dashed line on the panel shows where each train will go with the points as set</li>
-      <li><b>🛤 Route</b> on a train's card sets the whole route in one go (points + every signal) to the platform or line chosen on the card; <b>🛤 Depart</b> does the same for leaving; <b>✖</b> cancels</li>
-      <li>Tap A–D at the edges of the panel to keep a main track for arrivals only, departures only, or both</li>
+      <li>Outside the station the line narrows to 2 tracks (B and C). Tap B / C at the edges of the panel to keep one for arrivals only, departures only, or both</li>
       <li>Left-drag to rotate · Right-drag to pan · Scroll to zoom</li>
       <li>Use the camera buttons to sit in the SM cabin or ride in the loco cab — or <b>🚶 Walk</b> around the station on foot (W A S D, drag to look, Shift to run)</li>
     </ul>
@@ -659,18 +668,21 @@ const GOODS_LINE = 12, YARD_LINES = [9, 10, 11, 12];
 const lineName = n => n <= 8 ? `Line ${n}` : n === RUN_LINE ? 'Running line' : n === GOODS_LINE ? 'Goods line' : `Yard ${n - 8}`;
 const lineKind = n => LINE_PF[n] ? `PF ${LINE_PF[n]}` : n === RUN_LINE ? 'goods running line' : n === GOODS_LINE ? 'goods shed' : n > 8 ? 'yard' : 'loop';
 const LINE_PF = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5 };            // line -> platform number (others are loops)
-const CORR = [{ k: 'A', z: 15, home: 1800 }, { k: 'B', z: 20, home: 1800 }, { k: 'C', z: 30, home: 1800 }, { k: 'D', z: 35, home: 1800 }];
+const CORR = [{ k: 'A', z: 15, home: 1800 }, { k: 'B', z: 20, home: 1800, far: true }, { k: 'C', z: 30, home: 1800, far: true }, { k: 'D', z: 35, home: 1800 }];
+// Outside the station the line narrows to 2 tracks: A joins B and D joins C at about 1.6 km on each side (points 191/192
+// west, 291/292 east). Only B and C run on to the next stations, so only they have Outer signals and new trains arrive on them.
+const MAIN = CORR.filter(c => c.far), MERGE_U = 1600;
 const STARTER_U = 172, HALT_U = 158, END_U = TRACK_HALF;
 const sCurve = (u, u0, u1, za, zb) => { const t = Math.min(1, Math.max(0, (u - u0) / (u1 - u0))); return za + (zb - za) * (1 - Math.cos(Math.PI * t)) / 2; };
 const SEGS = [
-  { z: 15, x0: -END_U, x1: END_U }, { z: 20, x0: -END_U, x1: END_U }, { z: 30, x0: -END_U, x1: END_U }, { z: 35, x0: -END_U, x1: END_U },
+  { z: 15, x0: -MERGE_U, x1: MERGE_U }, { z: 20, x0: -END_U, x1: END_U }, { z: 30, x0: -END_U, x1: END_U }, { z: 35, x0: -MERGE_U, x1: MERGE_U },
   { z: 0, x0: -320, x1: 320 }, { z: 5, x0: -430, x1: 430 }, { z: 45, x0: -430, x1: 430 }, { z: 50, x0: -320, x1: 320 },
 ];
 // yard behind the station: Yard 1 (outermost ladder) … Goods line (innermost), through lines with a ladder at each end
 for (const [z, u] of [[-76, 420], [-82, 340], [-88, 260], [-94, 180]]) SEGS.push({ z, x0: -u, x1: u });
 const YARD_HALT = 150;   // yard stop boards: x = +150 for eastbound trains, x = -150 for westbound (progress p = 150 either way)
 // running line: west of the station, behind the station building (past the yard), and east of the station out to 308
-SEGS.push({ z: -12, x0: -1580, x1: -310 }, { z: -70, x0: -500, x1: 500 }, { z: -12, x0: 310, x1: 680 });
+SEGS.push({ z: -12, x0: -1440, x1: -310 }, { z: -70, x0: -500, x1: 500 }, { z: -12, x0: 310, x1: 680 });
 const XOVERS = [], POINTS = {};
 {
   // [z inner, u inner, z outer, u outer] — a train heading AWAY from the station takes it from z inner to z outer,
@@ -710,7 +722,10 @@ const XOVERS = [], POINTS = {};
   add('302', -480, -70, -420, -76); add('303', -400, -76, -340, -82); add('304', -320, -82, -260, -88); add('305', -240, -88, -180, -94);
   add('306', 420, -76, 480, -70); add('307', 340, -82, 400, -76); add('313', 260, -88, 320, -82); add('314', 180, -94, 240, -88);
   add('308', 680, -12, 780, 15);
-  add('309', -1700, 15, -1580, -12);
+  add('309', -1560, 15, -1440, -12);
+  // the 4 → 2 merges: a train running out on A / D must join B / C; one coming in on B / C may turn off onto A / D
+  add('191', -MERGE_U - 80, 20, -MERGE_U, 15); add('192', -MERGE_U - 80, 30, -MERGE_U, 35);
+  add('291', MERGE_U, 15, MERGE_U + 80, 20); add('292', MERGE_U, 35, MERGE_U + 80, 30);
   add('310', -900, 15, -800, -12);
   add('311', -1250, -12, -1150, 15);
 }
@@ -1891,7 +1906,7 @@ function buildSignal(sig) {
 const INNER_U = 530;   // just outside the throat where Lines 1, 2, 7, 8 join the main tracks, before the first ladder
 for (const c of CORR) for (const dir of [1, -1]) {
   const e = dir > 0 ? 'E' : 'W';
-  signals.push({ id: `O${c.k}${e}`, kind: 'home', outer: true, dir, track: c.z, x: -dir * c.home, z: c.z - dir * 2.3, cleared: false, aspect: 0, routeLine: null });
+  if (c.far) signals.push({ id: `O${c.k}${e}`, kind: 'home', outer: true, dir, track: c.z, x: -dir * c.home, z: c.z - dir * 2.3, cleared: false, aspect: 0, routeLine: null });
   signals.push({ id: `H${c.k}${e}`, kind: 'home', dir, track: c.z, x: -dir * INNER_U, z: c.z - dir * 2.3, cleared: false, aspect: 0, routeLine: null });
   signals.push({ id: `AS${c.k}${e}`, kind: 'adv', dir, track: c.z, x: dir * INNER_U, z: c.z - dir * 2.3, cleared: false, aspect: 0 });
 }
@@ -1907,7 +1922,7 @@ for (const [id, x, track, dir] of [
   ['SH6', -650, -12, 1],    // running line eastbound: into Line 1 (401) or round behind the station to the yard (402)
   ['SH7', -780, -12, -1],   // running line westbound: out to main track A at 310
   ['SH8', -1270, -12, 1],   // running line eastbound: out to main track A at 311
-  ['SH9', -1560, -12, -1],  // running line westbound: joining main track A at 309
+  ['SH9', -1420, -12, -1],  // running line westbound: joining main track A at 309
 ]) signals.push({ id, kind: 'shunt', dir, track, x, z: track - dir * 1.9, cleared: false, aspect: 0 });
 signals.forEach(buildSignal);
 const starterFor = (line, dir) => signals.find(s => s.kind === 'starter' && s.line === line && s.dir === dir);
@@ -2411,7 +2426,7 @@ class Train {
     if (this.yardT > 0) return part('yard', this.yardT, this.yardMsg || 'Yard work');
     if (this.halted && !this.dwellDone) return part('dwell', this.dwell, this.job === 'unload' ? 'Unloading' : this.job === 'terminate' ? 'Passengers getting off' : this.job === 'originate' ? 'Boarding (originating)' : 'Boarding');
     if (this.halted && this.dwellDone && !this.terminated && this.p > HALT_U - 40 && this.p < STARTER_U + 1)   // until it passes its Starter
-      return { frac: 1, left: 0, label: 'Ready to depart — 🛤 Depart', ready: true };
+      return { frac: 1, left: 0, label: 'Ready to depart — clear its starter on the panel', ready: true };
     return null;
   }
   dispose() { for (const c of this.cars) scene.remove(c.obj); if (this.prepSpr) { scene.remove(this.prepSpr); this.prepSpr.material.map.dispose(); this.prepSpr.material.dispose(); } }
@@ -2497,81 +2512,6 @@ function updateRoutes() {
 }
 const lockedBy = id => routes.find(r => r.pts.has(id));
 
-// ---------- set a whole route in one go ----------
-// Arrival: points to the train's booked line (platform, loop, running line or yard), then every signal up to it cleared.
-// Departure: points out to a main track open for departures, then Starter + Advanced Starter (and shunt signals) cleared.
-function trainPath(t) { const c = t.curLeg; return predictFrom(c.za, t.p, t.dir, 3600, c.curve ? c : null); }
-const deadBefore = (legs, p) => legs.some(L => L.dead && L.p1 < p);
-function routeGoal(t) {
-  const arriving = t.p < -60 && !t.halted;
-  if (arriving) {
-    const T = t.expLine;
-    if (!T) return null;
-    if (YARD_LINES.includes(T)) return { arriving, limit: YARD_HALT, name: lineName(T), stopAt: legs => { const hp = YARD_HALT; return hp > t.p && Z_LINE[Math.round(legZ(legs, hp))] === T && !deadBefore(legs, hp) ? hp : null; } };
-    return { arriving, limit: HALT_U, name: LINE_PF[T] ? 'PF ' + LINE_PF[T] : lineName(T), stopAt: legs => Z_LINE[Math.round(legZ(legs, 0))] === T && !deadBefore(legs, 0) ? HALT_U : null };
-  }
-  const p = t.p + 2000, side = p * t.dir < 0 ? 'W' : 'E';
-  return { arriving, name: 'main line', stopAt: legs => { if (deadBefore(legs, p)) return null; const c = CORR.find(c => Math.abs(legZ(legs, p) - c.z) < 0.3); return c && TRACK_MODE[c.k][side] !== 'arr' ? t.p + 2600 : null; } };
-}
-// fewest point changes that make the train's path reach the goal (breadth-first over the facing points ahead)
-function findPointSet(t, goal) {
-  // points are decided in order along the path (only ones beyond the last flip are tried next), so each node is one
-  // distinct path and the search stays small even when a route needs many flips (e.g. deep into the yard)
-  const orig = { ...POINTS }, queue = [{ flips: [], lastP: -Infinity }]; let found = null, n = 0;
-  while (queue.length && n++ < 3000) {
-    const { flips, lastP } = queue.shift();
-    Object.assign(POINTS, orig); for (const id of flips) POINTS[id] = POINTS[id] === 'N' ? 'R' : 'N';
-    const pr = trainPath(t), stop = goal.stopAt(pr.legs);
-    if (stop != null) { found = { flips, stop, legs: pr.legs }; break; }
-    if (flips.length >= 8) continue;
-    for (const f of pr.facing) {
-      const id = f.c.id; if (f.p <= lastP || f.p > (goal.limit ?? Infinity) || flips.includes(id) || f.c.fixed || lockedBy(id)) continue;
-      queue.push({ flips: [...flips, id], lastP: f.p });
-    }
-  }
-  if (found) {   // trailing points on the path must lie for it, or the train would run through them
-    const curves = new Set(found.legs.filter(L => L.curve).map(L => L.c.id));
-    for (const c of XOVERS) {
-      if (curves.has(c.id) || c.fixed) continue;
-      for (const [x, z] of [[c.x1, c.z1], [c.x2, c.z2]]) {
-        const p = x * t.dir; if (p <= t.p || p > found.stop) continue;
-        if (Math.abs(legZ(found.legs, p) - z) < 0.3 && POINTS[c.id] === 'R' && !found.flips.includes(c.id)) found.flips.push(c.id);
-      }
-    }
-  }
-  Object.assign(POINTS, orig);
-  return found;
-}
-function setTrainRoute(t) {
-  if (!state.running || t.stabled || t.crashed) return;
-  const goal = routeGoal(t);
-  if (!goal) { toast(`${t.number}: choose its line first`); beep(180); return; }
-  const f = findPointSet(t, goal);
-  if (!f) { toast(`${t.number}: no free route to ${goal.name} (points locked or tracks closed)`); log(`${t.number}: no free route to ${goal.name}.`, 'bad'); beep(180); return; }
-  for (const id of f.flips) togglePoint(id);
-  t.repredict(); refreshAspects();
-  if (goal.stopAt(trainPath(t).legs) == null) { toast(`${t.number}: could not set all the points (one is occupied or locked)`); beep(180); return; }
-  // clear every signal between the train and its stopping point, nearest first
-  t.repredict();
-  let s = nextSignalOf(t), guard = 0; const done = [];
-  while (s && guard++ < 10) {
-    if (s.x * t.dir >= f.stop) break;
-    if (!s.cleared) { clickSignal(s); if (!s.cleared) break; done.push(s.id); }
-    s = nextSignalAhead(s);
-  }
-  const pts = f.flips.length ? ` · points ${f.flips.map(id => id + POINTS[id]).join(', ')}` : '';
-  log(`🛤 ${t.number}: ${goal.arriving ? 'arrival' : 'departure'} route set to ${goal.name}${pts} · signals OFF: ${done.join(', ') || '—'}`, 'good');
-}
-// put back to ON every signal ahead of the train that is still OFF and not yet entered
-function cancelTrainRoute(t) {
-  const back = [];
-  for (const s of signals) {
-    if (!s.cleared || s.dir !== t.dir || s.x * t.dir <= t.p) continue;
-    if (Math.abs(legZ(t.pred.legs, s.x * t.dir) - s.track) > 0.8) continue;
-    clickSignal(s); back.push(s.id);
-  }
-  log(back.length ? `${t.number}: route cancelled — ${back.join(', ')} back to ON` : `${t.number}: no signals to put back`, 'warn');
-}
 function pointOccupiedBy(c) {
   for (const t of trains) {
     if (t.legs.some(L => L.curve && L.c === c && L.p1 > t.p - t.length - 2)) return t;
@@ -2649,7 +2589,7 @@ function spawnTimetabled(e) {
     log(`Rake placed on PF ${LINE_PF[n]}${n !== e.pf ? ` (booked PF ${LINE_PF[e.pf]} was occupied)` : ''}: ${t.number} ${t.name} departs ${fmtClock(e.t)} towards the ${e.dir > 0 ? 'East' : 'West'}.`, 'warn');
     announceDeparture(t); return;
   }
-  const free = CORR.filter(c => corridorFree(c, e.dir) && TRACK_MODE[c.k][e.dir > 0 ? 'W' : 'E'] !== 'dep');
+  const free = MAIN.filter(c => corridorFree(c, e.dir) && TRACK_MODE[c.k][e.dir > 0 ? 'W' : 'E'] !== 'dep');
   if (!free.length) return;
   const c = free.find(c => c.z === LINE_Z[e.pf]) || free[Math.floor(Math.random() * free.length)];   // prefer the main track that runs straight into its platform
   const t = new Train(e.type, e.dir, c.z, 2600, { job: e.job, expLine: e.pf, number: e.number, name: e.name });
@@ -2668,7 +2608,7 @@ function trySpawn() {
   if (trains.filter(t => !t.stabled && !t.isEngine).length >= 6) return false;
   const startU = state.first ? 2100 : 2600;
   for (const dir of Math.random() < 0.5 ? [1, -1] : [-1, 1]) {
-    const free = CORR.filter(c => corridorFree(c, dir) && TRACK_MODE[c.k][dir > 0 ? 'W' : 'E'] !== 'dep');
+    const free = MAIN.filter(c => corridorFree(c, dir) && TRACK_MODE[c.k][dir > 0 ? 'W' : 'E'] !== 'dep');
     if (!free.length) continue;
     const c = free[Math.floor(Math.random() * free.length)];
     const t = new Train('goods', dir, c.z, startU); trains.push(t); state.first = false;
@@ -2799,9 +2739,9 @@ function cardFor(t) {
   let el = cards.get(t);
   if (el) return el;
   el = document.createElement('div'); el.className = 'tcard'; el.trainRef = t;
-  el.innerHTML = `<div class="trow1"><span class="sdot"></span><span class="no"></span><span class="nm"></span><span class="tm"></span><span class="dly"></span><button class="more" data-act="more" title="More details">▼</button></div>
+  el.innerHTML = `<div class="trow1"><span class="sdot"></span><span class="tbadge"></span><span class="no"></span><span class="nm"></span><span class="tm"></span><span class="dly"></span><button class="more" data-act="more" title="More details">▼</button></div>
     <div class="tprep"></div>
-    <div class="tctl"><button class="btn sm" data-act="view" title="Follow this train">🎥 View</button><button class="btn sm" data-act="cab" title="Ride in the loco cab">🚆</button><button class="btn sm" data-act="route" title="Set the whole route in one go: points + all signals (arrival to the chosen line, or departure)">🛤 Route</button><button class="btn sm" data-act="unroute" title="Cancel: put this train's signals back to ON">✖</button><button class="btn sm sigb" data-act="sig"></button><button class="btn sm" data-act="stop" title="Order the driver to stop / go on">⏹ Stop</button><button class="btn sm" data-act="rev" title="Reverse: change ends and shunt back (set the points first) — e.g. back into a yard">⇄</button><button class="btn sm" data-act="cpl" title="Couple to the standing rake just ahead">🔗 Couple</button><button class="btn sm" data-act="ucpl" title="Uncouple the engine — the rake stays standing here">✂ Uncouple</button><span class="pfl" data-act="none" title="Expected platform / line"><select class="pfsel" data-act="none"></select></span></div>
+    <div class="tctl"><button class="btn sm" data-act="view" title="Follow this train">🎥 View</button><button class="btn sm" data-act="stop" title="Order the driver to stop / go on">⏹ Stop</button><button class="btn sm" data-act="rev" title="Reverse: change ends and shunt back (set the points first) — e.g. back into a yard">⇄</button><button class="btn sm" data-act="cpl" title="Couple to the standing rake just ahead">🔗 Couple</button><button class="btn sm" data-act="ucpl" title="Uncouple the engine — the rake stays standing here">✂ Uncouple</button><span class="pfl" data-act="none" title="Expected platform / line"><select class="pfsel" data-act="none"></select></span></div>
     <div class="tmore"><div class="tinfo"></div><div class="tstat"></div><div class="tsched"></div><div class="tdest"></div></div>`;
   const sel = el.querySelector('.pfsel');
   if (t.stabled) el.querySelector('.pfl').style.display = 'none';
@@ -2830,6 +2770,7 @@ function renderTrainList() {
     const el = cardFor(t);
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
     el.classList.toggle('sel', t === selected);
+    { const sym = TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express; el.style.setProperty('--tc', sym.col); el.querySelector('.tbadge').textContent = sym.ch; }
     el.querySelector('.no').textContent = t.number;
     el.querySelector('.nm').textContent = t.name;
     const dot = el.querySelector('.sdot'); dot.className = 'sdot ' + (t.stabled ? '' : t.statusCls); dot.title = t.status;
@@ -2871,14 +2812,6 @@ function renderTrainList() {
     const sel = el.querySelector('.pfsel');
     if (!t.stabled && t.expLine && document.activeElement !== sel) sel.value = String(t.expLine);
     sel.disabled = t.actArr != null || t.job === 'originate';
-    const sb = el.querySelector('.sigb'), ns = nextSignalOf(t);
-    sb.style.display = ns ? '' : 'none';
-    if (ns) { sb.dataset.sig = ns.id; sb.textContent = `🚦 ${ns.id} ${ns.cleared ? 'OFF' : 'ON'}`; sb.classList.toggle('off', ns.cleared); }
-    el.querySelector('[data-act="cab"]').style.display = t.stabled ? 'none' : '';
-    const rtb = el.querySelector('[data-act="route"]'), urb = el.querySelector('[data-act="unroute"]');
-    rtb.style.display = t.stabled || t.crashed ? 'none' : '';
-    rtb.textContent = t.p < -60 && !t.halted ? '🛤 Route' : '🛤 Depart';
-    urb.style.display = !t.stabled && ns && ns.cleared ? '' : 'none';
     const stb = el.querySelector('[data-act="stop"]'), rvb = el.querySelector('[data-act="rev"]');
     stb.style.display = rvb.style.display = t.stabled || t.crashed ? 'none' : '';
     stb.textContent = t.stopReq ? '▶ Go' : '⏹ Stop'; stb.classList.toggle('on', !!t.stopReq);
@@ -2928,10 +2861,7 @@ $('trains').addEventListener('click', e => {
   const act = btn ? btn.dataset.act : 'view';
   if (act === 'none') return;
   if (act === 'more') { card.classList.toggle('open'); return; }
-  if (act === 'route') { setTrainRoute(t); renderTrainList(); return; }
-  if (act === 'unroute') { cancelTrainRoute(t); renderTrainList(); return; }
   if (act === 'pt') { togglePoint(btn.dataset.pt); renderTrainList(); return; }
-  if (act === 'sig') { const s = signals.find(s => s.id === btn.dataset.sig); if (s) clickSignal(s); renderTrainList(); return; }
   if (act === 'stop') {
     t.stopReq = !t.stopReq; beep(t.stopReq ? 520 : 880);
     log(t.stopReq ? `${t.number}: driver told to STOP.` : `${t.number}: driver told to go on.`, 'warn'); renderTrainList(); return;
@@ -2958,7 +2888,7 @@ $('trains').addEventListener('click', e => {
     selected = t; renderTrainList(); return;
   }
   selected = t;
-  setView(act === 'cab' && !t.stabled ? 'driver' : 'follow');
+  setView('follow');
   renderTrainList();
 });
 
@@ -3015,6 +2945,15 @@ new ResizeObserver(sizePanel).observe(pc);
 function sigPos(s) { return [PX(s.x), PY(s.track) + (s.dir > 0 ? -6 : 6)]; }
 function ptPos(c) { const xm = (c.x1 + c.x2) / 2; return [PX(xm), PY((c.z1 + c.z2) / 2)]; }
 function strokeFn(g, x0, x1, zf, n = 24) { g.beginPath(); for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, X = PX(x), Y = PY(zf(x)); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke(); }
+// panel symbols by train type: vehicle colour, engine colour, badge letter
+const TRAIN_SYMBOL = {
+  express: { col: '#ff6b6b', loco: '#c62828', ch: 'E' },     // red: express / mail
+  passenger: { col: '#64b5f6', loco: '#1565c0', ch: 'P' },   // blue: passenger / MEMU / DEMU
+  goods: { col: '#c9a26b', loco: '#6d4c41', ch: 'G', shape: 'wagon' },
+  shunter: { col: '#ffd54f', loco: '#f9a825', ch: 'S' },
+  light: { col: '#ffa040', loco: '#e65100', ch: 'L' },
+  stabled: { col: '#a1887f', loco: '#a1887f', ch: '', shape: 'wagon' },
+};
 function drawPanel() {
   const g = pctx; g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   g.clearRect(0, 0, PW, PH);
@@ -3042,7 +2981,7 @@ function drawPanel() {
     else { g.strokeStyle = 'rgba(160,200,220,0.28)'; g.lineWidth = 1.6; strokeFn(g, c.x1, c.x2, zf, 14); }
   }
   g.font = 'bold 10px Segoe UI'; g.fillStyle = '#e6f2ea'; g.textAlign = 'left';
-  for (const c of CORR) for (const side of ['W', 'E']) {
+  for (const c of MAIN) for (const side of ['W', 'E']) {
     const m = TRACK_MODE[c.k][side], y = PY(c.z), towardE = side === 'W';
     const dirE = m === 'arr' ? towardE : m === 'dep' ? !towardE : null;           // arrow direction along the track
     const col = m === 'arr' ? '#35e27c' : m === 'dep' ? '#5ab4ff' : '#9aa7ae';
@@ -3101,13 +3040,22 @@ function drawPanel() {
     g.strokeStyle = t.stabled ? 'rgba(200,120,70,0.5)' : 'rgba(255,50,40,0.35)'; g.lineWidth = 9; path(); g.stroke();
     g.strokeStyle = t.stabled ? '#c27a45' : '#ff3b30'; g.lineWidth = 3; path(); g.stroke();
     const k = Math.abs(PX(100) - PX(0)) / 100;                       // pixels per metre at this zoom
-    const carCol = t.crashed ? (blink ? '#ffffff' : '#ff2a1a') : isSel ? '#ffd166' : t.stabled ? '#e8c7a8' : t.type === 'shunter' ? '#ffd54f' : '#f4f8fb';
-    g.fillStyle = carCol;
+    // symbol by train type: colour of the vehicles, a solid engine block, and a lettered badge at the front
+    const sym = TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
+    const carCol = t.crashed ? (blink ? '#ffffff' : '#ff2a1a') : isSel ? '#ffd166' : sym.col;
     for (const c of t.cars) {
-      const xm = t.front - t.dir * (c.off + c.len / 2), X = PX(xm), Y = PY(t.zOf(xm)), w = Math.max(2, c.len * k - 1.2);
-      g.fillRect(X - w / 2, Y - 2.6, w, 5.2);
+      const xm = t.front - t.dir * (c.off + c.len / 2), X = PX(xm), Y = PY(t.zOf(xm)), w = Math.max(2, c.len * k - 1.2), isLoco = c.obj === t.locoObj;
+      g.fillStyle = isLoco ? sym.loco : carCol;
+      if (sym.shape === 'wagon' && !isLoco) { g.fillRect(X - w / 2, Y - 2.2, w, 4.4); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(X - w / 2, Y - 2.2, w, 1.4); }   // open wagons: dark load on top
+      else g.fillRect(X - w / 2, Y - (isLoco ? 3.2 : 2.6), w, isLoco ? 6.4 : 5.2);
+      if (isLoco) { g.strokeStyle = '#ffffff'; g.lineWidth = 0.8; g.strokeRect(X - w / 2, Y - 3.2, w, 6.4); }
     }
-    if (!t.stabled) { const X = PX(t.front), Y = PY(t.zOf(t.front)); g.fillStyle = carCol; g.beginPath(); g.moveTo(X + t.dir * 6, Y); g.lineTo(X + t.dir * 1, Y - 4); g.lineTo(X + t.dir * 1, Y + 4); g.closePath(); g.fill(); }
+    if (!t.stabled) {
+      const X = PX(t.front), Y = PY(t.zOf(t.front)), bx = X + t.dir * 11;
+      g.fillStyle = sym.loco; g.beginPath(); g.moveTo(X + t.dir * 6, Y); g.lineTo(X + t.dir * 1, Y - 4); g.lineTo(X + t.dir * 1, Y + 4); g.closePath(); g.fill();
+      g.fillStyle = sym.col; g.beginPath(); g.arc(bx, Y, 4.6, 0, Math.PI * 2); g.fill();          // type badge
+      g.fillStyle = '#111'; g.font = 'bold 7px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(sym.ch, bx, Y + 0.3); g.textBaseline = 'alphabetic';
+    }
     // label under the train: number · where its points lead
     const [mx, mz] = pts[Math.floor(pts.length / 2)];
     g.font = '600 8px Segoe UI'; g.textAlign = 'center';
@@ -3151,7 +3099,7 @@ function panelHit(e) {
   const r = pc.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   const sig = signals.find(s => { const [x, y] = sigPos(s); return Math.hypot(mx - x, my - y) < 6; });
   if (sig) return { sig };
-  for (const c of CORR) {                                    // A–D pills at the panel edges: arrival / departure / both
+  for (const c of MAIN) {                                    // B / C pills at the panel edges: arrival / departure / both
     if (Math.abs(my - PY(c.z)) > 6) continue;
     if (mx >= 2 && mx <= 32) return { mode: { k: c.k, side: 'W' } };
     if (mx >= PW - 32 && mx <= PW - 2) return { mode: { k: c.k, side: 'E' } };
