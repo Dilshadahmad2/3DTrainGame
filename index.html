@@ -122,11 +122,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 @media (max-width: 760px), (max-height: 500px) { #walkpad{bottom:calc(52px + 44vh)} }
 /* timetable view */
 #ttview{flex:1;overflow:auto;padding:6px 8px;min-height:0;font-size:12px}
-.tth{display:grid;grid-template-columns:44px 1fr 62px 86px;gap:6px;color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.6px;padding:2px 6px 4px;border-bottom:1px solid rgba(255,255,255,0.1)}
-.ttr{display:grid;grid-template-columns:44px 1fr 62px 86px;gap:6px;align-items:center;padding:5px 6px;border-bottom:1px dashed rgba(255,255,255,0.07);cursor:pointer}
+.tth{display:grid;grid-template-columns:40px 1fr 46px 58px 80px;gap:6px;color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.6px;padding:2px 6px 4px;border-bottom:1px solid rgba(255,255,255,0.1)}
+.ttr{display:grid;grid-template-columns:40px 1fr 46px 58px 80px;gap:6px;align-items:center;padding:5px 6px;border-bottom:1px dashed rgba(255,255,255,0.07);cursor:pointer}
 .ttr:hover{background:rgba(255,255,255,0.06)}.ttr.past{opacity:.5}.ttr.sel{background:rgba(255,179,0,0.15)}
 .ttr .tt{font-weight:700;font-variant-numeric:tabular-nums}.ttr .tn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ttr .tn b{margin-right:5px}
-.ttr .tj{font-size:11px;color:#cfe0e8}.ttr .tsx{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttr .tj{font-size:11px;color:#cfe0e8}.ttr .td{font-size:11px;font-weight:700;white-space:nowrap}.ttr .td.w{color:#7fc8ff}.ttr .td.e{color:#ffb86b}.ttr .tsx{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tsx.late{color:#ff9a7a}.tsx.ok{color:#8fe89a}.tsx.wait{color:#ffd54f}.tsx.done{color:var(--mut)}
 /* ---------- phones and small screens: compact top bar, one bottom sheet with tabs, bigger touch targets ---------- */
 #mtabs{display:none}
@@ -2834,13 +2834,17 @@ function ttStatus(e) {
   if (t.actArr != null) { if (t.p > STARTER_U) return ['Departed', 'done']; return [t.halted ? `On ${lineShort(t.arrLine || t.expLine)}` : 'In station', 'ok']; }
   const lt = mins(t.eta - e.t); return [lt > 0 ? `Running · late ${lt}` : 'Running · on time', lt > 0 ? 'late' : 'ok'];
 }
+// coming direction (or, for trains starting here, where they leave to)
+const dirCell = e => e.job === 'originate'
+  ? `<span class="td ${e.dir > 0 ? 'e' : 'w'}" title="Starts here, leaves towards the ${e.dir > 0 ? 'East' : 'West'}">${e.dir > 0 ? 'to E →' : '← to W'}</span>`
+  : `<span class="td ${e.dir > 0 ? 'w' : 'e'}" title="Coming from the ${e.dir > 0 ? 'West' : 'East'}">${e.dir > 0 ? 'W →' : '← E'}</span>`;
 function renderTimetable() {
   if (!showTT) return;
   const rows = timetable.filter(e => e.t > state.time - 900 || e.state === 'running').slice(0, 16);
-  $('ttview').innerHTML = '<div class="tth"><span>Time</span><span>Train</span><span>Does</span><span>Status</span></div>' + (rows.map((e, i) => {
+  $('ttview').innerHTML = '<div class="tth"><span>Time</span><span>Train</span><span>From</span><span>Does</span><span>Status</span></div>' + (rows.map((e, i) => {
     const [st, cls] = ttStatus(e);
     const does = e.job === 'originate' ? `Dep PF ${LINE_PF[e.pf]}` : e.job === 'through' ? 'Passes' : e.job === 'terminate' ? `Term PF ${LINE_PF[e.pf]}` : `Stop PF ${LINE_PF[e.pf]}`;
-    return `<div class="ttr${e.state === 'gone' ? ' past' : ''}${e.train && e.train === selected ? ' sel' : ''}" data-i="${timetable.indexOf(e)}"><span class="tt">${fmtClock(e.t)}</span><span class="tn"><b>${e.number}</b>${e.name} · ${e.dir > 0 ? 'from W' : 'from E'}</span><span class="tj">${does}</span><span class="tsx ${cls}">${st}</span></div>`;
+    return `<div class="ttr${e.state === 'gone' ? ' past' : ''}${e.train && e.train === selected ? ' sel' : ''}" data-i="${timetable.indexOf(e)}"><span class="tt">${fmtClock(e.t)}</span><span class="tn"><b>${e.number}</b>${e.name}</span>${dirCell(e)}<span class="tj">${does}</span><span class="tsx ${cls}">${st}</span></div>`;
   }).join('') || '<div class="empty">Timetable starts when you take over duty.</div>');
 }
 $('ttview').addEventListener('click', e => {
