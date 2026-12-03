@@ -1908,7 +1908,7 @@ for (const c of CORR) for (const dir of [1, -1]) {
   const e = dir > 0 ? 'E' : 'W';
   if (c.far) signals.push({ id: `O${c.k}${e}`, kind: 'home', outer: true, dir, track: c.z, x: -dir * c.home, z: c.z - dir * 2.3, cleared: false, aspect: 0, routeLine: null });
   signals.push({ id: `H${c.k}${e}`, kind: 'home', dir, track: c.z, x: -dir * INNER_U, z: c.z - dir * 2.3, cleared: false, aspect: 0, routeLine: null });
-  signals.push({ id: `AS${c.k}${e}`, kind: 'adv', dir, track: c.z, x: dir * INNER_U, z: c.z - dir * 2.3, cleared: false, aspect: 0 });
+  signals.push({ id: `AS${c.k}${e}`, kind: 'adv', dir, track: c.z, x: dir * (INNER_U + 15), z: c.z - dir * 2.3, cleared: false, aspect: 0 });   // 15 m beyond the Home signals so the posts never stand together
 }
 for (let n = 1; n <= 8; n++) for (const dir of [1, -1])
   signals.push({ id: `S${n}${dir > 0 ? 'E' : 'W'}`, kind: 'starter', line: n, dir, track: LINE_Z[n], x: dir * STARTER_U, z: LINE_Z[n] - dir * 2.3, cleared: false, aspect: 0 });
@@ -2957,7 +2957,9 @@ const zMap = z => z >= -36 ? z : z >= -66 ? -36 + (z + 36) * 0.15 : -40.5 + (z +
 const PY = z => 26 + (zMap(z) + 74) / 130 * (PH - 40);
 function sizePanel() { const r = pc.getBoundingClientRect(); if (!r.width) return; PW = r.width; PH = r.height; pc.width = PW * devicePixelRatio; pc.height = PH * devicePixelRatio; }
 new ResizeObserver(sizePanel).observe(pc);
-function sigPos(s) { return [PX(s.x), PY(s.track) + (s.dir > 0 ? -6 : 6)]; }
+// eastbound signals drawn just right of their spot and above the track, westbound just left and below, so a Home and the
+// Advanced Starter beside it (15 m further out, other direction) always sit apart, even zoomed right out
+function sigPos(s) { return [PX(s.x) + (s.dir > 0 ? 5 : -5), PY(s.track) + (s.dir > 0 ? -5 : 5)]; }
 function ptPos(c) { const xm = (c.x1 + c.x2) / 2; return [PX(xm), PY((c.z1 + c.z2) / 2)]; }
 function strokeFn(g, x0, x1, zf, n = 24) { g.beginPath(); for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, X = PX(x), Y = PY(zf(x)); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke(); }
 // panel symbols by train type: vehicle colour, engine colour, badge letter
@@ -3113,7 +3115,8 @@ function drawPanel() {
 }
 function panelHit(e) {
   const r = pc.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  const sig = signals.find(s => { const [x, y] = sigPos(s); return Math.hypot(mx - x, my - y) < 6; });
+  let sig = null, sd = 6;   // the nearest signal under the pointer
+  for (const s of signals) { const [x, y] = sigPos(s), d = Math.hypot(mx - x, my - y); if (d < sd) { sd = d; sig = s; } }
   if (sig) return { sig };
   for (const c of MAIN) {                                    // B / C pills at the panel edges: arrival / departure / both
     if (Math.abs(my - PY(c.z)) > 6) continue;
