@@ -2531,16 +2531,17 @@ function pointOccupiedBy(c) {
 function togglePoint(id) {
   if (!state.running) return;
   const c = XO_BY_ID[id]; if (!c || c.fixed) return;
-  // a point in a route no train has entered yet: that signal goes back ON and the point moves;
-  // under a train (or with a train right at the signal) it stays locked
-  for (const r of routes.filter(r => r.pts.has(id))) {
-    const no = releaseUnentered(r, `point ${id} was moved`);
-    if (no) { toast(`Point ${id} is locked: ${no}`); beep(180); refreshAspects(); return; }
-  }
+  // a point can be moved until a train actually touches it (stands on the crossover or right at its ends)
   const occ = pointOccupiedBy(c);
   if (occ) { toast(`Point ${id} is occupied by ${occ.number}`); beep(180); return; }
   POINTS[id] = POINTS[id] === 'N' ? 'R' : 'N';
   log(`Point ${id} set ${POINTS[id] === 'N' ? 'Normal' : 'Reverse'}`); pointSound();
+  // routes through this point follow the new setting: a set route is rebuilt from its signal (which stays OFF);
+  // a route a train has already entered is re-traced from where that train is now
+  for (const r of routes.filter(r => r.pts.has(id))) {
+    if (r.sig) { const nr = buildRoute(r.sig); routes[routes.indexOf(r)] = nr; }
+    else if (r.train) { const t = r.train, cur = t.curLeg; r.legs = predictFrom(cur.za, t.p, t.dir, r.p1 - t.p + 100, cur.curve ? cur : null).legs; refreshRoute(r); }
+  }
   refreshAspects();
 }
 
