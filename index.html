@@ -32,6 +32,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 .tcard{padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.045);border:1px solid transparent;cursor:pointer;margin-bottom:5px}
 .tcard:hover{background:rgba(255,255,255,0.08)}
 .tcard.sel{border:2px solid var(--acc);background:rgba(255,179,0,0.16);box-shadow:0 0 0 3px rgba(255,179,0,0.25),0 0 18px rgba(255,179,0,0.45);animation:selpulse 1.6s ease-in-out infinite}
+.tcard.dis{opacity:.5;filter:grayscale(1)}
 .tcard.sel .trow1 .no{background:var(--acc);color:#111;padding:0 5px;border-radius:4px}
 /* compact card: row 1 name/time/delay · row 2 controls · row 3 route · ▼ details */
 .trow1{display:flex;align-items:center;gap:6px;font-size:12.5px;min-width:0}
@@ -244,6 +245,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
     <p>You set every route by hand: throw the <b>points</b> (tap a crossover on the control panel) so the path weaves around stabled rakes and waiting trains, then take the signal OFF. Trains follow the points exactly as they lie, curving smoothly from track to track. Wrong points mean run-throughs, wrong platforms or accidents.</p>
 <ul>
       <li>The dashed line on the panel shows where each train will go with the points as set</li>
+      <li>Trains that start here wait greyed out in the yard. About 10 min before departure they come into service: route the rake out of the yard, ⏹ Stop and ⇄ Reverse it, and set it back into its platform</li>
       <li>Outside the station the line narrows to 2 tracks (B and C). Tap B / C at the edges of the panel to keep one for departures (no trains come in on it from outside), or open it again</li>
       <li>Left-drag to rotate · Right-drag to pan · Scroll to zoom</li>
       <li>Use the camera buttons to sit in the SM cabin or ride in the loco cab — or <b>🚶 Walk</b> around the station on foot (W A S D, drag to look, Shift to run)</li>
@@ -2136,7 +2138,7 @@ class Train {
     return hp > from - 3 && YARD_LINES.includes(Z_LINE[Math.round(zAt(Math.max(hp, this.p)))]) ? hp : null;
   }
   // shunt: stop, change ends and run back the other way (loco now propels the rake)
-  canReverse() { return !this.stabled && !this.crashed && !this.terminated && this.v < 0.3 && !(this.yardT > 0) && !(this.holdT > 0) && !(this.halted && !this.dwellDone); }
+  canReverse() { return !this.stabled && !this.crashed && !this.yardWait && !(this.runRoundT > 0) && !this.terminated && this.v < 0.3 && !(this.yardT > 0) && !(this.holdT > 0) && !(this.halted && !this.dwellDone); }
   reverse() {
     const L = this.length;
     this.legs = mirrorLegs(this.legs);
@@ -2257,6 +2259,26 @@ class Train {
   }
   update(h) {
     if (this.stabled || this.crashed) return;
+    if (this.yardWait) {
+      this.v = 0;
+      if (state.time < this.enableAt) {
+        this.pred = { legs: [], facing: [] };
+        this.status = `Disabled · waiting on ${lineName(this.yardLine)} · in service at ${fmtClock(this.enableAt)}`; this.statusCls = 'info';
+        return;
+      }
+      this.yardWait = false; this.stopReq = true; this.repredict();
+      log(`${this.number} ${this.name} is in service on ${lineName(this.yardLine)}. Set the route out of the yard, press ▶ Go, then ⏹ Stop and ⇄ Reverse to set the rake back into PF ${LINE_PF[this.expLine]}.`, 'warn'); beep(760);
+    }
+    if (this.runRoundT > 0) {
+      this.v = 0; this.runRoundT -= h; this.status = `Loco running round on PF ${LINE_PF[this.arrLine]} · ${Math.ceil(this.runRoundT)} s`; this.statusCls = 'info';
+      if (this.runRoundT <= 0) {
+        const i = this.cars.findIndex(c => c.obj === this.locoObj);
+        if (i > 0) { const [lc] = this.cars.splice(i, 1); this.cars.unshift(lc); this.relink(); }
+        this.updateShunting(); this.dwell = Math.max(30, this.schedDep - state.time); this.sync();
+        log(`${this.number}: loco run-round done — engine at the ${this.dir > 0 ? 'East' : 'West'} end, boarding.`, 'good'); announceDeparture(this);
+      }
+      return;
+    }
     if (this.yardT > 0) {
       this.v = 0; this.yardT -= h; this.status = `${this.yardMsg} · ${Math.ceil(this.yardT)} s`; this.statusCls = 'info';
       if (this.yardT <= 0 && this.job === 'stable' && this.jobDone && this.locoObj && this.cars.length > 1) {
@@ -2392,6 +2414,12 @@ class Train {
       if (line && this.canHaltOn(line)) {
         this.halted = true; this.arrLine = line;
         if (this.job === 'unload') { this.dwell = 45; log(`${this.number} ${this.name} arrived at the goods shed — unloading started`, 'good'); }
+        else if (this.fromYard) {
+          this.fromYard = false; this.recordArrival(line); this.stopReq = false;
+          if (this.dir !== this.depDir) this.reverse();                      // change ends: now faces the way it leaves
+          if (this.shunting) { this.runRoundT = 45; log(`Rake of ${this.number} placed on PF ${LINE_PF[line]} — loco running round to the ${this.dir > 0 ? 'East' : 'West'} end.`, 'good'); }
+          else { this.dwell = Math.max(30, this.schedDep - state.time); chime(); log(`Rake of ${this.number} placed on PF ${LINE_PF[line]} — boarding.`, 'good'); announceDeparture(this); }
+        }
         else { this.dwell = this.cfg.dwell + (this.job === 'terminate' ? 10 : 0); chime(); log(`${this.number} ${this.name} arrived on Platform ${LINE_PF[line]}`, 'good'); }
       }
     }
@@ -2560,6 +2588,12 @@ function lineFreeAtPlatform(n) {
   const z = LINE_Z[n];
   return !trains.some(t => t.bodyPoints(10).some(([x, zz]) => Math.abs(x) < 280 && Math.abs(zz - z) < 1));
 }
+// trains that start here: their rakes come out of Yard 1–3 (the goods line is for the goods shed)
+const SOURCE_YARD_LINES = [9, 10, 11], SOURCE_LEAD = 900, SOURCE_ENABLE = 600;   // in the yard 15 min, in service 10 min before departure
+function yardLineFree(n) {
+  const z = LINE_Z[n];
+  return !trains.some(t => t.bodyPoints(10).some(([, zz]) => Math.abs(zz - z) < 1));
+}
 function corridorFree(c, dir) {
   const side = -dir;
   for (const t of trains) for (const [x, z] of t.bodyPoints(10)) {
@@ -2593,13 +2627,16 @@ function extendTimetable(until) {
 function spawnTimetabled(e) {
   if (trains.filter(t => !t.stabled && !t.isEngine).length >= 7) return;          // section full: it waits (and runs late)
   if (e.job === 'originate') {
-    const lines = [e.pf, ...[2, 3, 4, 5, 6].filter(n => n !== e.pf)].filter(lineFreeAtPlatform);
-    if (!lines.length) return;
-    const n = lines[0], t = new Train(e.type, e.dir, LINE_Z[n], -HALT_U, { job: 'originate', expLine: n, number: e.number, name: e.name });
-    t.v = 0; t.halted = true; t.arrLine = n; t.dwell = Math.max(30, e.t - state.time - 20); t.flags.whistle = true; t.schedDep = e.t; t.sync();
-    trains.push(t); e.state = 'running'; e.train = t; if (!selected) selected = t;
-    log(`Rake placed on PF ${LINE_PF[n]}${n !== e.pf ? ` (booked PF ${LINE_PF[e.pf]} was occupied)` : ''}: ${t.number} ${t.name} departs ${fmtClock(e.t)} towards the ${e.dir > 0 ? 'East' : 'West'}.`, 'warn');
-    announceDeparture(t); return;
+    // the rake waits, disabled, on a free yard line (facing the way it will leave) until it comes into service
+    const yl = SOURCE_YARD_LINES.filter(yardLineFree);
+    if (!yl.length) return;
+    const y = yl[Math.floor(Math.random() * yl.length)];
+    const t = new Train(e.type, e.dir, LINE_Z[y], -YARD_HALT + 10, { job: 'originate', expLine: e.pf, number: e.number, name: e.name });
+    t.v = 0; t.flags.whistle = true; t.schedDep = e.t; t.depDir = e.dir; t.yardLine = y;
+    t.yardWait = true; t.fromYard = true; t.enableAt = Math.max(state.time, e.t - SOURCE_ENABLE); t.sync();
+    trains.push(t); e.state = 'running'; e.train = t;
+    log(`Rake for ${t.number} ${t.name} stabled on ${lineName(y)} (disabled) — in service at ${fmtClock(t.enableAt)}, booked PF ${LINE_PF[e.pf]}, departs ${fmtClock(e.t)} towards the ${e.dir > 0 ? 'East' : 'West'}.`, 'warn');
+    return;
   }
   const free = MAIN.filter(c => corridorFree(c, e.dir) && TRACK_MODE[c.k][e.dir > 0 ? 'W' : 'E'] !== 'dep');
   if (!free.length) return;
@@ -2611,7 +2648,7 @@ function spawnTimetabled(e) {
 function runTimetable() {
   if (ttUntil < state.time + 3 * 3600) extendTimetable(state.time + 5 * 3600);
   for (const e of timetable) {
-    if (e.state === 'due' && state.time >= e.t - (e.job === 'originate' ? 170 : leadTime(e.type))) spawnTimetabled(e);
+    if (e.state === 'due' && state.time >= e.t - (e.job === 'originate' ? SOURCE_LEAD : leadTime(e.type))) spawnTimetabled(e);
     else if (e.state === 'running' && !trains.includes(e.train)) e.state = 'gone';
   }
 }
@@ -2629,18 +2666,6 @@ function trySpawn() {
     return true;
   }
   return false;
-}
-// each yard starts with a WDS-6 shunter on Yard 3 and an empty BOXN rake stabled on Yard 2
-function setupYards() {
-  for (const s of [1]) {
-    const rake = new Train('stabled', s, LINE_Z[10], 0, { cars: makeCars(Array(14).fill('BOXN')) });
-    rake.resetTo(-200, LINE_Z[10]); rake.p = 200; rake.legs = [{ p0: -Infinity, p1: Infinity, za: LINE_Z[10], zb: LINE_Z[10] }];
-    rake.name = 'Empty BOXN rake — stabled'; rake.rakeType = 'goods'; rake.inYard = true; rake.sync();
-    const sh = new Train('shunter', -s, LINE_Z[10], 230, { job: 'none', expLine: 0 });   // on Yard 2 beyond the rake, facing it
-    sh.v = 0; sh.stopReq = true; sh.flags.whistle = true; sh.baseName = sh.name = 'Yard shunter'; sh.sync();
-    trains.push(rake, sh);
-  }
-  log('Yard: a WDS-6 shunter and an empty BOXN rake stand on Yard 2. Shunter card: ▶ Go (it creeps up to the rake) → 🔗 Couple → ⇄ Reverse to haul it out at the east end (312 → 308 → track A), or ▶ Go to propel it out at the west end (402 → running line).', 'warn');
 }
 // stabled rakes standing on the corridor — you have to route trains around them
 function placeStabled() {
@@ -2700,6 +2725,7 @@ function simStep(h) {
       if (t.job === 'unload' && !t.jobDone) { pts = -50; note = ' — it was not unloaded at the goods shed!'; }
       if (t.job === 'stable' && !t.jobDone) { pts = -50; note = ' — it was not stabled in the yard!'; }
       if (t.job === 'stop' && !t.halted) { pts -= 60; note = ' — it skipped its platform stop!'; }
+      if (t.job === 'originate' && t.fromYard) { pts = -50; note = ' — the rake from the yard never reached its platform!'; }
       state.score += pts; state.handled++;
       log(`${t.number} cleared the section. ${pts >= 0 ? '+' : ''}${pts}${t.delay > 1 ? ` (delayed ${fmtDur(t.delay)})` : ''}${note}`, pts > 0 && (!note || note.includes('✓') || t.type === 'light') ? 'good' : 'bad');
       t.dispose(); trains.splice(i, 1); if (selected === t) selected = null;
@@ -2823,9 +2849,10 @@ function renderTrainList() {
     } else sc.textContent = '';
     const sel = el.querySelector('.pfsel');
     if (!t.stabled && t.expLine && document.activeElement !== sel) sel.value = String(t.expLine);
-    sel.disabled = t.actArr != null || t.job === 'originate';
+    sel.disabled = t.actArr != null || (t.job === 'originate' && !t.fromYard);
+    el.classList.toggle('dis', !!t.yardWait);
     const stb = el.querySelector('[data-act="stop"]'), rvb = el.querySelector('[data-act="rev"]');
-    stb.style.display = rvb.style.display = t.stabled || t.crashed ? 'none' : '';
+    stb.style.display = rvb.style.display = t.stabled || t.crashed || t.yardWait ? 'none' : '';
     stb.textContent = t.stopReq ? '▶ Go' : '⏹ Stop'; stb.classList.toggle('on', !!t.stopReq);
     rvb.disabled = !t.canReverse(); rvb.style.opacity = rvb.disabled ? 0.45 : 1;
     const cpb = el.querySelector('[data-act="cpl"]'), ucb = el.querySelector('[data-act="ucpl"]');
@@ -2845,8 +2872,10 @@ $('ttBtn').addEventListener('click', () => {
 function ttStatus(e) {
   const t = e.train, mins = s => Math.round(s / 60);
   if (e.state === 'gone') return ['Left', 'done'];
-  if (e.state === 'due') { const lt = mins(state.time - e.t); return state.time >= e.t - (e.job === 'originate' ? 170 : leadTime(e.type)) ? ['Waiting for line' + (lt > 0 ? ` +${lt}` : ''), 'wait'] : ['Due', 'ok']; }
+  if (e.state === 'due') { const lt = mins(state.time - e.t); return state.time >= e.t - (e.job === 'originate' ? SOURCE_LEAD : leadTime(e.type)) ? ['Waiting for line' + (lt > 0 ? ` +${lt}` : ''), 'wait'] : ['Due', 'ok']; }
   if (e.job === 'originate') {
+    if (t.yardWait) return [`In ${lineName(t.yardLine)} · ready ${fmtClock(t.enableAt)}`, 'ok'];
+    if (t.fromYard) { const lt = mins(state.time - e.t); return ['Coming from yard' + (lt > 0 ? ` · late ${lt}` : ''), lt > 0 ? 'late' : 'wait']; }
     if (t.p > STARTER_U) return ['Departed', 'done'];
     const lt = mins(state.time - e.t); return [`On PF ${LINE_PF[t.arrLine] ?? '?'}` + (lt > 0 ? ` · late ${lt}` : ''), lt > 0 ? 'late' : 'ok'];
   }
@@ -2991,7 +3020,23 @@ function drawPanel() {
   // track: white lines with a soft glow
   g.lineCap = 'round';
   const glowLine = (draw, w) => { g.strokeStyle = 'rgba(200,235,255,0.10)'; g.lineWidth = w + 5; draw(); g.strokeStyle = '#e9f1f5'; g.lineWidth = w; draw(); };
-  for (const s of SEGS) glowLine(() => { g.beginPath(); g.moveTo(PX(s.x0), PY(s.z)); g.lineTo(PX(s.x1), PY(s.z)); g.stroke(); }, 2.4);
+  // the road each point is set for is bright, the road it is set against is a thin dim (minor) line:
+  // Normal -> straight bright, crossover dim · Reverse -> crossover bright, straight just past the switch dim
+  const dimLine = draw => { g.strokeStyle = 'rgba(160,200,220,0.28)'; g.lineWidth = 1.6; draw(); };
+  const minorAt = new Map();                       // z -> [[x0, x1]] stretches of straight road set against
+  for (const c of XOVERS) {
+    if (!(c.fixed || POINTS[c.id] === 'R')) continue;
+    const L = Math.min(80, c.x2 - c.x1);
+    if (!minorAt.has(c.z1)) minorAt.set(c.z1, []); minorAt.get(c.z1).push([c.x1, c.x1 + L]);
+    if (!minorAt.has(c.z2)) minorAt.set(c.z2, []); minorAt.get(c.z2).push([c.x2 - L, c.x2]);
+  }
+  for (const s of SEGS) {
+    const seg = (a, b) => () => { g.beginPath(); g.moveTo(PX(a), PY(s.z)); g.lineTo(PX(b), PY(s.z)); g.stroke(); };
+    const cuts = (minorAt.get(s.z) || []).map(([a, b]) => [Math.max(a, s.x0), Math.min(b, s.x1)]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+    let x = s.x0;
+    for (const [a, b] of cuts) { if (a > x) glowLine(seg(x, a), 2.4); if (b > x) dimLine(seg(Math.max(a, x), b)); x = Math.max(x, b); }
+    if (x < s.x1) glowLine(seg(x, s.x1), 2.4);
+  }
   // crossovers = points: Normal -> the diverging leg stays dim; Reverse -> it lights up white. Click a crossover to throw it.
   for (const c of XOVERS) {
     const zf = x => sCurve(x, c.x1, c.x2, c.z1, c.z2), r = c.fixed || POINTS[c.id] === 'R', hov = hover && hover.pt === c.id;
@@ -3055,12 +3100,13 @@ function drawPanel() {
       g.strokeStyle = '#ffffff'; g.lineWidth = 10; path(); g.stroke();
     }
     // occupied track under the train in the train's own type colour, then one block per vehicle
-    { const sy = TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
+    const GREY = { col: '#6f7a80', loco: '#59636a' };                  // disabled rake waiting in the yard
+    { const sy = t.yardWait ? GREY : TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
       g.globalAlpha = 0.35; g.strokeStyle = sy.col; g.lineWidth = 9; path(); g.stroke(); g.globalAlpha = 1;
       g.strokeStyle = sy.loco; g.lineWidth = 3; path(); g.stroke(); }
     const k = Math.abs(PX(100) - PX(0)) / 100;                       // pixels per metre at this zoom
     // symbol by train type: colour of the vehicles, a solid engine block, and a lettered badge at the front
-    const sym = TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
+    const sym = t.yardWait ? { ...(TRAIN_SYMBOL[t.type] || TRAIN_SYMBOL.express), ...GREY } : TRAIN_SYMBOL[t.stabled ? 'stabled' : t.type] || TRAIN_SYMBOL.express;
     const carCol = t.crashed ? (blink ? '#ffffff' : '#ff2a1a') : isSel ? '#ffd166' : sym.col;
     for (const c of t.cars) {
       const xm = t.front - t.dir * (c.off + c.len / 2), X = PX(xm), Y = PY(t.zOf(xm)), w = Math.max(2, c.len * k - 1.2), isLoco = c.obj === t.locoObj;
@@ -3449,7 +3495,7 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), shTarget = new THREE.
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, clock.getDelta());
-  if (state.running && introFresh) { introFresh = false; for (const t of trains) t.dispose(); trains.length = 0; selected = null; state.nextSpawn = 3; for (const k in POINTS) POINTS[k] = 'N'; routes.length = 0; timetable.length = 0; ttUntil = 0; state.nextSpawn = 90; refreshAspects(); setupYards(); }
+  if (state.running && introFresh) { introFresh = false; for (const t of trains) t.dispose(); trains.length = 0; selected = null; state.nextSpawn = 3; for (const k in POINTS) POINTS[k] = 'N'; routes.length = 0; timetable.length = 0; ttUntil = 0; state.nextSpawn = 90; refreshAspects(); }
   const simDt = state.running ? dt * state.speed : (dt * 1);
   if (simDt > 0) {
     if (state.running) { const n = Math.ceil(simDt / 0.05); for (let i = 0; i < n; i++) simStep(simDt / n); }
