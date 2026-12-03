@@ -2443,6 +2443,9 @@ const routes = [];
 // 'dep' (kept for departures: no new train comes in on it from that side). It never blocks routes you set with signals:
 // inside the station, and for trains leaving, every track can be used in either direction.
 const TRACK_MODE = Object.fromEntries(CORR.map(c => [c.k, { W: 'both', E: 'both' }]));
+// default working (you can change it on the panel): trains from the West come in on B, trains from the East on C;
+// so B east and C west are kept for departures
+TRACK_MODE.B.E = 'dep'; TRACK_MODE.C.W = 'dep';
 function cycleTrackMode(k, side) {
   const m = TRACK_MODE[k]; m[side] = m[side] === 'dep' ? 'both' : 'dep';
   log(`Main track ${k} (${side === 'W' ? 'west' : 'east'} side): ${m[side] === 'dep' ? 'kept for DEPARTURES — no trains will come in on it from this side' : 'open — trains from outside may come in on it'}`, 'warn'); beep(700);
