@@ -213,7 +213,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 </div>
 
 <div id="panelwrap" class="hud win hidden">
-  <div class="winhead"><b>Panel</b><span class="hint">click B / C at the edges = main line beyond the Outer: arrivals / departures only · click a train = select · click signal = ON/OFF · click a crossover = throw point (green = set) · wheel = zoom · drag = pan · drag corner = resize · H = hide</span><button class="btn sm" id="pzOut" title="Zoom out">−</button><button class="btn sm" id="pzIn" title="Zoom in">+</button><button class="btn sm" id="pzStation">Station</button><button class="btn sm" id="pzFit">Fit all</button><input type="range" class="opac" min="10" max="98" value="90" title="Transparency"></div>
+  <div class="winhead"><b>Panel</b><span class="hint">click B / C at the edges = no trains come in on it (departures only) / open · click a train = select · click signal = ON/OFF · click a crossover = throw point (green = set) · wheel = zoom · drag = pan · drag corner = resize · H = hide</span><button class="btn sm" id="pzOut" title="Zoom out">−</button><button class="btn sm" id="pzIn" title="Zoom in">+</button><button class="btn sm" id="pzStation">Station</button><button class="btn sm" id="pzFit">Fit all</button><input type="range" class="opac" min="10" max="98" value="90" title="Transparency"></div>
   <canvas id="panel"></canvas>
 </div>
 
@@ -244,7 +244,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
     <p>You set every route by hand: throw the <b>points</b> (tap a crossover on the control panel) so the path weaves around stabled rakes and waiting trains, then take the signal OFF. Trains follow the points exactly as they lie, curving smoothly from track to track. Wrong points mean run-throughs, wrong platforms or accidents.</p>
 <ul>
       <li>The dashed line on the panel shows where each train will go with the points as set</li>
-      <li>Outside the station the line narrows to 2 tracks (B and C). Tap B / C at the edges of the panel to keep one for arrivals only, departures only, or both</li>
+      <li>Outside the station the line narrows to 2 tracks (B and C). Tap B / C at the edges of the panel to keep one for departures (no trains come in on it from outside), or open it again</li>
       <li>Left-drag to rotate · Right-drag to pan · Scroll to zoom</li>
       <li>Use the camera buttons to sit in the SM cabin or ride in the loco cab — or <b>🚶 Walk</b> around the station on foot (W A S D, drag to look, Shift to run)</li>
     </ul>
@@ -2439,21 +2439,13 @@ class Train {
 // Locked points cannot be thrown. Once the train passes the signal, the route stays locked behind it and is
 // released section by section as the train's tail clears it.
 const routes = [];
-// main-track use OUTSIDE the station (beyond the Outer signals), set for each side: 'both', 'arr' (trains coming in only)
-// or 'dep' (trains going out only). Inside station limits trains may use any track in either direction.
+// Use of main tracks B / C by trains COMING IN from outside, set for each side: 'both' (new trains arrive on it) or
+// 'dep' (kept for departures: no new train comes in on it from that side). It never blocks routes you set with signals:
+// inside the station, and for trains leaving, every track can be used in either direction.
 const TRACK_MODE = Object.fromEntries(CORR.map(c => [c.k, { W: 'both', E: 'both' }]));
-function routeAgainstMode(r) {
-  for (const [x, z] of r.cells) {
-    const c = CORR.find(c => Math.abs(c.z - z) < 0.3); if (!c || Math.abs(x) <= c.home) continue;   // only beyond the Outer signal
-    const side = x < 0 ? 'W' : 'E', m = TRACK_MODE[c.k][side]; if (m === 'both') continue;
-    const toward = (side === 'W' ? 1 : -1) === r.dir;
-    if ((m === 'arr' && !toward) || (m === 'dep' && toward)) return `track ${c.k} ${side === 'W' ? 'west' : 'east'} is set for ${m === 'arr' ? 'arrivals' : 'departures'} only`;
-  }
-  return null;
-}
 function cycleTrackMode(k, side) {
-  const m = TRACK_MODE[k], next = { both: 'arr', arr: 'dep', dep: 'both' }[m[side]]; m[side] = next;
-  log(`Main track ${k} (${side === 'W' ? 'west' : 'east'} side): ${next === 'both' ? 'both directions' : next === 'arr' ? 'ARRIVALS only' : 'DEPARTURES only'}`, 'warn'); beep(700);
+  const m = TRACK_MODE[k]; m[side] = m[side] === 'dep' ? 'both' : 'dep';
+  log(`Main track ${k} (${side === 'W' ? 'west' : 'east'} side): ${m[side] === 'dep' ? 'kept for DEPARTURES — no trains will come in on it from this side' : 'open — trains from outside may come in on it'}`, 'warn'); beep(700);
 }
 function buildRoute(s) {
   const cap = s.kind === 'home' ? 3600 : s.kind === 'shunt' ? 900 : 1600;                // routes end at the next signal ahead; otherwise ~1.6 km out
@@ -2483,8 +2475,6 @@ function clickSignal(sig) {
   if (!sig.cleared) {
     if (sig.kind === 'home' && !sig.routeLine) { toast(`${sig.id}: the points lead nowhere — set a route first`); beep(180); return; }
     const r = buildRoute(sig);
-    const against = routeAgainstMode(r);
-    if (against) { toast(`${sig.id} refused: ${against}`); log(`${sig.id} refused — ${against}.`, 'bad'); beep(180); return; }
     const clash = routes.find(o => cellsHit(r.cells, o.cells));
     if (clash) { toast(`${sig.id} refused: route crosses the locked route of ${routeName(clash)}`); log(`${sig.id} refused — conflicts with the locked route of ${routeName(clash)}.`, 'bad'); beep(180); return; }
     // a shunt signal may lead onto an occupied line (to couple to a rake); main signals may not
@@ -2983,8 +2973,8 @@ function drawPanel() {
   g.font = 'bold 10px Segoe UI'; g.fillStyle = '#e6f2ea'; g.textAlign = 'left';
   for (const c of MAIN) for (const side of ['W', 'E']) {
     const m = TRACK_MODE[c.k][side], y = PY(c.z), towardE = side === 'W';
-    const dirE = m === 'arr' ? towardE : m === 'dep' ? !towardE : null;           // arrow direction along the track
-    const col = m === 'arr' ? '#35e27c' : m === 'dep' ? '#5ab4ff' : '#9aa7ae';
+    const dirE = m === 'dep' ? !towardE : null;                                   // departures only: arrow pointing away
+    const col = m === 'dep' ? '#5ab4ff' : '#9aa7ae';
     const [x0, w] = side === 'W' ? [2, 30] : [PW - 32, 30], hov = hover && hover.mode && hover.mode.k === c.k && hover.mode.side === side;
     g.fillStyle = hov ? 'rgba(255,255,255,0.25)' : 'rgba(10,16,20,0.75)'; g.fillRect(x0, y - 6, w, 12);
     g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(x0 + 0.5, y - 5.5, w - 1, 11);
