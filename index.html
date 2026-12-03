@@ -114,6 +114,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 .pfl{display:inline-flex;align-items:center;margin-left:auto}
 .pfsel{font:inherit;font-size:11px;background:#1b232b;color:#fff;border:1px solid rgba(255,255,255,0.25);border-radius:5px;padding:2px 4px}
 .pfsel:disabled{opacity:.6}
+/* walk mode: on-screen pad for touch screens */
+#walkpad{left:16px;bottom:16px;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:7;user-select:none}
+#walkpad div{display:flex;gap:4px}
+#walkpad .wk{width:54px;height:46px;font-size:18px;background:rgba(10,16,20,0.7);border:1px solid rgba(255,255,255,0.25);touch-action:none}
+#walkpad .wk.on{background:var(--acc);color:#111}#walkpad .run{width:170px;font-size:13px}
+@media (max-width: 760px), (max-height: 500px) { #walkpad{bottom:calc(52px + 44vh)} }
 /* timetable view */
 #ttview{flex:1;overflow:auto;padding:6px 8px;min-height:0;font-size:12px}
 .tth{display:grid;grid-template-columns:44px 1fr 62px 86px;gap:6px;color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.6px;padding:2px 6px 4px;border-bottom:1px solid rgba(255,255,255,0.1)}
@@ -182,6 +188,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
   <button class="btn" data-view="platform">🧍 Platform</button>
   <button class="btn" data-view="follow">🎥 Follow train</button>
   <button class="btn" data-view="driver">🚆 Loco cab</button>
+  <button class="btn" data-view="walk" title="Walk around the station as a person: W A S D / arrows to move, drag to look, Shift to run">🚶 Walk</button>
 </div>
 
 <div id="side" class="hud win hidden">
@@ -202,6 +209,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 
 <div id="mtabs" class="hud hidden">
   <button class="btn on" data-tab="side">🚆 Trains</button><button class="btn" data-tab="panelwrap">🗺 Panel</button><button class="btn" data-tab="diary">📜 Diary</button><button class="btn" data-tab="">✕</button>
+</div>
+<div id="walkpad" class="hud hidden">
+  <button class="btn wk" data-k="f">▲</button><div><button class="btn wk" data-k="l">◀</button><button class="btn wk" data-k="b">▼</button><button class="btn wk" data-k="r">▶</button></div><button class="btn wk run" data-k="run">🏃 Run</button>
 </div>
 <div id="toast" class="hud"></div>
 <div id="settings" class="hidden"><div class="setbox">
@@ -227,7 +237,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
       <li><b>🛤 Route</b> on a train's card sets the whole route in one go (points + every signal) to the platform or line chosen on the card; <b>🛤 Depart</b> does the same for leaving; <b>✖</b> cancels</li>
       <li>Tap A–D at the edges of the panel to keep a main track for arrivals only, departures only, or both</li>
       <li>Left-drag to rotate · Right-drag to pan · Scroll to zoom</li>
-      <li>Use the camera buttons to sit in the SM cabin or ride in the loco cab</li>
+      <li>Use the camera buttons to sit in the SM cabin or ride in the loco cab — or <b>🚶 Walk</b> around the station on foot (W A S D, drag to look, Shift to run)</li>
     </ul>
     <button id="startBtn">START DUTY ▶</button> <button class="btn" id="setBtn2" style="margin-left:10px;font-size:14px">⚙ Settings</button>
   </div>
@@ -371,6 +381,11 @@ class Builder {
       const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
       mesh.castShadow = cast; mesh.receiveShadow = receive;
       grp.add(mesh);
+    }
+    // wheelsets (from bogie()) are separate meshes so they can turn as the train runs
+    for (const w of this.wheelsets || []) {
+      const m = new THREE.Mesh(wheelsetGeo(w.r), wheelsetMat); m.position.set(w.x, w.r, 0);
+      m.userData.wheelR = w.r; m.receiveShadow = true; grp.add(m);
     }
     return grp;
   }
@@ -1412,6 +1427,30 @@ function sideFrameGeo(axles, spacing, r) {   // side frame outline: top chord, p
   g.translate(0, 0, -0.065); _frameGeo.set(key, g); return g;
 }
 const coilGeo = new THREE.TorusGeometry(1, 0.22, 4, 8).rotateX(Math.PI / 2);
+// one wheelset = both wheels + axle + polished treads + hub bolts + a white paint mark, as ONE mesh (vertex colours)
+// centred on the axle, so it can be rotated about its own axle (local z) to show the wheels turning
+const wheelsetMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.42, side: THREE.DoubleSide });
+const _wsGeo = new Map();
+function wheelsetGeo(r) {
+  if (_wsGeo.has(r)) return _wsGeo.get(r);
+  const parts = [], col = new THREE.Color();
+  const add = (g, hex, m) => {
+    g = g.index ? g.toNonIndexed() : g.clone(); if (m) g.applyMatrix4(m);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    col.setHex(hex).convertSRGBToLinear();
+    const c = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) { c[i] = col.r; c[i + 1] = col.g; c[i + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); parts.push(g);
+  };
+  add(G.cyl, 0x7a8482, M(0, 0, 0, Math.PI / 2, 0, 0, 0.075, 1.78, 0.075));                       // axle
+  for (const sz of [-1, 1]) {
+    add(wheelGeo(r, sz), 0x34312e, M(0, 0, sz * 0.735));                                          // wheel
+    add(treadGeo, 0xd2d2cf, M(0, 0, sz * 0.82, Math.PI / 2, 0, 0, r + 0.002, 0.08, r + 0.002));    // polished tread
+    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; add(G.cyl8, 0xa8a8a2, M(Math.cos(a) * 0.1, Math.sin(a) * 0.1, sz * 0.9, Math.PI / 2, 0, 0, 0.018, 0.03, 0.018)); }   // hub bolts
+    add(G.box, 0xeeeee6, M(0, (0.2 + r * 0.7) / 2, sz * 0.82, 0, 0, 0, 0.04, r * 0.7 - 0.2, 0.012)); // white paint mark on the outer web
+  }
+  const g = mergeGeometries(parts, false); _wsGeo.set(r, g); return g;
+}
 const treadGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);   // open ring: only the running surface is polished
 const bogieMat = std(0x2d2f31, { metalness: 0.5, roughness: 0.55 }), brakeMat = std(0x4a3b30, { roughness: 0.8 }), damperMat = std(0xc9a227, { roughness: 0.5 });
 function bogie(b, bx, axles, spacing, r) {
@@ -1426,10 +1465,8 @@ function bogie(b, bx, axles, spacing, r) {
   }
   for (let i = 0; i < axles; i++) {
     const ax = bx - half + i * spacing;
-    b.cylZ(MAT.steel, ax, r, 0, 0.075, 1.78);                                            // axle
+    (b.wheelsets || (b.wheelsets = [])).push({ x: ax, r });                              // turning wheelset (wheels + axle)
     for (const sz of [-1, 1]) {
-      b.add(wheelGeo(r, sz), MAT.wheel, M(ax, r, sz * 0.735));                            // wheel (flange inboard)
-      b.add(treadGeo, MAT.rail, M(ax, r, sz * 0.82, Math.PI / 2, 0, 0, r + 0.002, 0.08, r + 0.002));   // polished tread
       b.add(G.cyl, MAT.axlebox, M(ax, r, sz * 1.0, Math.PI / 2, 0, 0, 0.15, 0.22, 0.15));            // axlebox housing
       b.add(G.cyl, MAT.darkMetal, M(ax, r, sz * 1.115, Math.PI / 2, 0, 0, 0.11, 0.03, 0.11));        // end cover
       for (const dx of [-0.38, 0.38]) for (let k = 0; k < 2; k++) b.add(coilGeo, MAT.spring, M(ax + dx, r + 0.06 + k * 0.07, sz * 1.0, 0, 0, 0, 0.075, 0.075, 0.075));   // primary springs
@@ -2296,7 +2333,7 @@ class Train {
     if (this.v > allowed) { const dec = this.v - allowed > 2 ? 2.2 : 1.0; this.v = Math.max(allowed, this.v - dec * h); }
     else this.v = Math.min(allowed, this.v + this.cfg.acc * h);
     const p0 = this.p;
-    this.advance(this.v * h);
+    this.advance(this.v * h); this.odo = (this.odo || 0) + this.v * h;
     // signals passed
     for (const s of signals) {
       if (s.dir !== d || this.passed.has(s)) continue;
@@ -3201,6 +3238,13 @@ function setView(mode) {
     camera.position.copy(p); controls.target.copy(t);
     controls.minDistance = 0.6; controls.maxDistance = 0.6; controls.enableZoom = false; controls.enablePan = false; controls.rotateSpeed = -0.35; controls.maxPolarAngle = Math.PI * 0.75;
   }
+  if (mode === 'walk') {
+    controls.enabled = false;
+    if (!walk.placed) { walk.pos.set(-60, 0, 9); walk.yaw = -Math.PI / 2; walk.pitch = -0.04; walk.placed = true; }   // on PF 1/2, looking east
+    walk.pos.y = groundY(walk.pos.x, walk.pos.z) + 1.65;
+    toast(matchMedia('(pointer: coarse)').matches ? 'Walk: use the arrow pad · drag to look around' : 'Walk: W A S D or arrows to move · drag to look · Shift = run');
+  }
+  $('walkpad').classList.toggle('hidden', mode !== 'walk');
   if (mode === 'follow') {
     const tp = selected.loco.position.clone().add(V(0, 3, 0));
     camera.position.copy(tp).add(V(-selected.dir * 38, 14, 24)); controls.target.copy(tp); lastFollow.copy(tp);
@@ -3251,6 +3295,50 @@ $('startBtn').addEventListener('click', () => {
   setView('overview');
 });
 
+// ---------- walk mode: a person on foot ----------
+const walk = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, placed: false, keys: new Set(), run: false, drag: null, bob: 0 };
+const PLATFORMS = [[-10, -1.75], [6.75, 13.25], [21.75, 28.25], [36.75, 41]];
+function groundY(x, z) {   // platforms (with end ramps), ballast beside the tracks, otherwise the ground
+  const u = Math.abs(x);
+  for (const [z0, z1] of PLATFORMS) if (z > z0 && z < z1 && u < PF_HALF + 12) return u <= PF_HALF ? PLAT_Y : PLAT_Y * (PF_HALF + 12 - u) / 12;
+  for (const s of SEGS) if (x > s.x0 && x < s.x1 && Math.abs(z - s.z) < 2.3) return 0.5;
+  return 0;
+}
+const WALK_KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+addEventListener('keydown', e => {
+  if (camMode !== 'walk' || (e.target.closest && e.target.closest('input,select,textarea'))) return;
+  if (WALK_KEYS[e.code]) { walk.keys.add(WALK_KEYS[e.code]); e.preventDefault(); }
+  if (e.key === 'Shift') walk.run = true;
+});
+addEventListener('keyup', e => { if (WALK_KEYS[e.code]) walk.keys.delete(WALK_KEYS[e.code]); if (e.key === 'Shift') walk.run = false; });
+addEventListener('blur', () => walk.keys.clear());
+renderer.domElement.style.touchAction = 'none';
+renderer.domElement.addEventListener('pointerdown', e => { if (camMode === 'walk') walk.drag = { x: e.clientX, y: e.clientY }; });
+addEventListener('pointermove', e => {
+  if (camMode !== 'walk' || !walk.drag) return;
+  walk.yaw -= (e.clientX - walk.drag.x) * 0.005; walk.pitch = Math.max(-1.3, Math.min(1.3, walk.pitch - (e.clientY - walk.drag.y) * 0.005));
+  walk.drag = { x: e.clientX, y: e.clientY };
+});
+addEventListener('pointerup', () => { walk.drag = null; });
+document.querySelectorAll('#walkpad .wk').forEach(b => {
+  const k = b.dataset.k;
+  if (k === 'run') { b.addEventListener('click', () => { walk.run = !walk.run; b.classList.toggle('on', walk.run); }); return; }
+  b.addEventListener('pointerdown', e => { e.preventDefault(); walk.keys.add(k); b.classList.add('on'); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { walk.keys.delete(k); b.classList.remove('on'); });
+});
+function updateWalk(dt) {
+  const f = (walk.keys.has('f') ? 1 : 0) - (walk.keys.has('b') ? 1 : 0), s = (walk.keys.has('r') ? 1 : 0) - (walk.keys.has('l') ? 1 : 0);
+  const speed = walk.run ? 6 : 1.6, moving = f || s;
+  if (moving) {
+    const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), len = Math.hypot(f, s);
+    walk.pos.x += (fx * f + -fz * s) / len * speed * dt; walk.pos.z += (fz * f + fx * s) / len * speed * dt;
+    walk.pos.x = Math.max(-TRACK_HALF, Math.min(TRACK_HALF, walk.pos.x)); walk.pos.z = Math.max(-600, Math.min(600, walk.pos.z));
+    walk.bob += dt * (walk.run ? 11 : 7);
+  }
+  const eye = groundY(walk.pos.x, walk.pos.z) + 1.65 + (moving ? Math.sin(walk.bob) * (walk.run ? 0.05 : 0.03) : 0);
+  walk.pos.y += (eye - walk.pos.y) * Math.min(1, dt * 10);   // step up / down smoothly
+  camera.position.copy(walk.pos); camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
+}
 let hudHidden = false;
 addEventListener('keydown', e => {
   if (!state.running) return;
@@ -3397,7 +3485,7 @@ function frame() {
   const simDt = state.running ? dt * state.speed : (dt * 1);
   if (simDt > 0) {
     if (state.running) { const n = Math.ceil(simDt / 0.05); for (let i = 0; i < n; i++) simStep(simDt / n); }
-    else for (const t of trains) { t.advance(t.v * simDt); if (t.p > 1200) t.resetTo(1200, t.startZ); t.sync(); }
+    else for (const t of trains) { t.advance(t.v * simDt); t.odo = (t.odo || 0) + t.v * simDt; if (t.p > 1200) t.resetTo(1200, t.startZ); t.sync(); }
   }
   // camera
   if (tween) {
@@ -3409,14 +3497,21 @@ function frame() {
     const tp = _v.copy(selected.loco.position).add(_v2.set(0, 3, 0));
     camera.position.add(_v2.subVectors(tp, lastFollow)); controls.target.copy(tp); lastFollow.copy(tp);
   }
-  if (camMode === 'driver' && selected) {
+  if (camMode === 'walk') updateWalk(dt);
+  else if (camMode === 'driver' && selected) {
     const g = selected.loco; g.updateMatrixWorld();
     camera.position.copy(g.localToWorld(_v.set(-1.1, 3.55, 0.75)));
     camera.lookAt(g.localToWorld(_v2.set(60, 2.4, 0.2)));
   } else controls.update();
+  // turning wheels: wheelsets roll with the train's distance run; only near the camera (cheap on slow GPUs)
+  for (const t of trains) {
+    if (!t._wheels || t._wheelsN !== t.cars.length) { t._wheels = []; t._wheelsN = t.cars.length; for (const c of t.cars) c.obj.traverse(o => { if (o.userData.wheelR) t._wheels.push(o); }); }
+    const near = t.loco.position.distanceToSquared(camera.position) < 450 * 450;
+    for (const w of t._wheels) { w.visible = near; if (near) w.rotation.z = -(t.odo || 0) / w.userData.wheelR; }
+  }
   if (camMode === 'driver' && !selected) setView('overview');
   // shadows follow the view
-  shTarget.copy(controls.target); if (camMode === 'driver' && selected) shTarget.copy(selected.loco.position);
+  shTarget.copy(controls.target); if (camMode === 'driver' && selected) shTarget.copy(selected.loco.position); if (camMode === 'walk') shTarget.copy(walk.pos);
   shTarget.set(Math.round(shTarget.x / 8) * 8, 0, Math.round(shTarget.z / 8) * 8);
   sun.position.copy(shTarget).addScaledVector(sunDir, 500); sun.target.position.copy(shTarget);
   sky.position.copy(camera.position);
